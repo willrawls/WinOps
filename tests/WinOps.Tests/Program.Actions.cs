@@ -124,6 +124,8 @@ internal static partial class Program
         var source = Source("Existing", $"System.IO.File.WriteAllText(@\"{witness}\", c.FilePath + \"|\" + c.IsManual);")
             .Replace("public void Execute", "public ActionInputKind Input => ActionInputKind.File; public void Execute");
         File.WriteAllText(Path.Combine(root, "Actions", "Existing.cs"), source, Encoding.UTF8);
+        File.WriteAllText(Path.Combine(root, "Actions", "AnotherExample.cs"), Source("AnotherExample", ""), Encoding.UTF8);
+        File.AppendAllText(Path.Combine(root, "WinOps.config"), "Ctrl+Shift+Alt+F23=AnotherExample\n", Encoding.UTF8);
         var log = new LogFile(root); log.VerifyWritable();
         using var app = new TrayApplication(root, log);
         try
@@ -132,8 +134,19 @@ internal static partial class Program
             PumpUntil(() => File.Exists(status));
             var tray = (NotifyIcon)typeof(TrayApplication).GetField("_tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!;
             var actions = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Actions");
-            var item = actions.DropDownItems.OfType<ToolStripMenuItem>().Single();
+            var item = actions.DropDownItems.OfType<ToolStripMenuItem>().Single(i => (string?)i.Tag == "Existing");
             Equal(item.Tag, "Existing"); Equal(item.ToolTipText, "Test action Existing"); Contains(item.Text!, "…");
+            Equal(item.ShortcutKeyDisplayString, "Ctrl+Alt+F24"); Equal(item.ShowShortcutKeys, true); Equal(item.ShortcutKeys, Keys.None);
+            var another = actions.DropDownItems.OfType<ToolStripMenuItem>().Single(i => (string?)i.Tag == "AnotherExample");
+            Equal(another.ShortcutKeyDisplayString, "Ctrl+Shift+Alt+F23");
+            actions.DropDown.Show(new Point(100, 100)); Application.DoEvents();
+            using (var bitmap = new Bitmap(actions.DropDown.Width, actions.DropDown.Height))
+            {
+                actions.DropDown.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                var output = Path.Combine(AppContext.BaseDirectory, "ui"); Directory.CreateDirectory(output);
+                bitmap.Save(Path.Combine(output, "ActionShortcutColumn.png"));
+            }
+            actions.DropDown.Hide();
             using var automate = new System.Windows.Forms.Timer { Interval = 100 };
             automate.Tick += (_, _) =>
             {

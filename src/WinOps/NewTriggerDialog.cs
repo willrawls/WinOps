@@ -80,6 +80,14 @@ public sealed class NewTriggerDialog : Form
         }
         table.Controls.Add(_preview);
         if (kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse) table.Controls.Add(_availability);
+        if (kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse)
+            table.Controls.Add(new Label
+            {
+                Name = "AvailabilityScope", AutoSize = true, MaximumSize = new Size(ClientSize.Width - 64, 0),
+                Text = kind == TriggerKind.Hotkey
+                    ? "Checks WinOps, Windows global registrations, and common shortcuts. Application-specific shortcuts may still be in use."
+                    : "Checks WinOps mouse mappings. Other applications' mouse shortcuts cannot be detected."
+            });
         _action.Items.AddRange(Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs").Select(Path.GetFileNameWithoutExtension).Order().Cast<object>().ToArray());
         _action.Items.Add("New Action…");
         _action.SelectedIndex = 0;

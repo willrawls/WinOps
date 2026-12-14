@@ -116,7 +116,13 @@ public sealed class TrayApplication : ApplicationContext
         foreach (var (name, action) in _actions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             var item = new ToolStripMenuItem(System.Text.RegularExpressions.Regex.Replace(name, "(?<!^)([A-Z])", " $1") + (action.Metadata.Input == ActionInputKind.None ? "" : "…"))
-            { Tag = name, ToolTipText = action.Metadata.Description };
+            {
+                Tag = name, ToolTipText = action.Metadata.Description, ShowShortcutKeys = true,
+                ShortcutKeyDisplayString = string.Join(", ", _bindings
+                    .Where(binding => binding.ActionName == name && binding.Kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse)
+                    .Select(binding => binding.Text.Replace("Equals", "=", StringComparison.OrdinalIgnoreCase).Replace("OemPlus", "=", StringComparison.OrdinalIgnoreCase))
+                    .Distinct(StringComparer.OrdinalIgnoreCase))
+            };
             item.Click += (_, _) =>
             {
                 var epoch = _execution.Epoch;

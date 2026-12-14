@@ -12,6 +12,8 @@ A .NET 11 Windows tray utility with configurable keyboard, mouse, folder, and fi
 
 The **Actions** submenu lists every loaded action, including actions without a trigger. Hover to read its description and click to run it. An ellipsis means the action asks for a path; the dialog offers the appropriate file/folder browser and remembers the selected directory. Cancel runs nothing. Manual actions respect **Stopped**. Window actions target the application window used before opening the tray menu.
 
+The Actions submenu displays configured keyboard/mouse shortcuts in an aligned column to the right of each action name. All assigned shortcuts are shown; watch-only or unbound actions have no keyboard shortcut text. These are display labels, not additional shortcut registrations.
+
 ## Included actions and default triggers
 
 Run `Initialize-Samples.ps1` once when using a fresh checkout; publishing also runs it. It creates `%USERPROFILE%\Documents\WinOps\Inbox`, `Reports`, and a sample `Notes.txt`, preserving existing notes. Reports live outside the watched inbox, so their creation does not trigger another snapshot.
@@ -44,7 +46,9 @@ Right-click the tray icon, open **New**, and choose:
 
 Dialogs have wide, resizable path fields. Hover over a path to see it in a tooltip. The initial working folder is `%USERPROFILE%\Documents\WinOps`, created if needed. Choosing another directory in a browser, or successfully creating a watch with a typed path, remembers that directory for future dialogs and program runs. A custom template selected or typed for a keyboard/mouse action also remembers its containing directory. Built-in template choices alone do not change the working folder.
 
-The **Key** label sits to the left of the key dropdown. Changing a key, modifier, or mouse button immediately checks the combination. **White on pink** means it is already mapped or unavailable; **yellow on blue** says **Key is available**. Create is disabled for conflicts or invalid combinations. Hover over the status for details. Keyboard checks include Windows registrations; mouse checks cover WinOps mappings because other applications' mouse combinations cannot be reserved or detected. Saving checks availability again.
+The **Key** label sits to the left of the key dropdown. Changing a key, modifier, or mouse button immediately checks the combination. **White on pink** means an existing WinOps mapping, a Windows registration failure, a known common shortcut risk, or invalid input; Create is disabled. `Ctrl+Equals` and other common zoom/editing/tab/window shortcuts are flagged even if Windows allows registration. Hover over the status for details.
+
+**Yellow on blue** says **Key is available for global registration**, not that it is unused in every application. Windows checks registered global hotkeys; applications can handle local shortcuts or keyboard hooks without registering them. WinOps cannot enumerate all of those, so the dialog displays this limitation. The common-shortcut list is a risk check, not proof of which running application owns a combination. Mouse checks cover WinOps mappings only. Saving checks availability again.
 
 Choose an existing action from the dropdown, or select **New Action…**:
 
@@ -237,5 +241,6 @@ The original sunny-window icon is embedded in the executable, dialogs, and tray,
 ## Windows API references
 
 - [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey)
+- [Application-local keyboard accelerators](https://learn.microsoft.com/en-us/windows/win32/menurc/about-keyboard-accelerators)
 - [Low-level mouse hooks](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelmouseproc)
 - [WINDOWPLACEMENT and workspace coordinates](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-windowplacement)

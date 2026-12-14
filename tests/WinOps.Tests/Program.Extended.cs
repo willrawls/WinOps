@@ -70,6 +70,19 @@ internal static partial class Program
             Equal(runner.RunAsync("Gated", action, new ActionContext(0, _ => { }), () => gate.Allows(before)).GetAwaiter().GetResult(), false);
             Equal(errors.Count, 0);
         });
+        Check("Common application shortcuts are flagged even if Windows permits registration", () =>
+        {
+            var root = Fixture("common-shortcuts");
+            foreach (var text in new[] { "Ctrl+Equals", "Control+OemPlus", "Ctrl+Shift+Equals", "Ctrl+C", "Alt+Tab" })
+            {
+                var binding = Configuration.Parse(text + "=Candidate").Single();
+                if (CommonShortcuts.Find(binding.Hotkey) == null) throw new Exception("Missing known shortcut: " + text);
+                Equal(KeyAvailability.Check(root, binding).Available, false);
+            }
+            Equal(CommonShortcuts.Find(Hotkey.Parse("Ctrl+Shift+Alt+Equals")), null);
+            var available = KeyAvailability.Check(root, Configuration.Parse("Ctrl+Alt+Shift+F10=Candidate").Single());
+            Equal(available.Available, true); Contains(available.Message, "global registration"); Contains(available.Details, "Application-local");
+        });
         Check("Enabled/stopped state persists", () =>
         {
             new RuntimeState(false).Save(Temp);
@@ -179,6 +192,14 @@ internal static partial class Program
                 Equal(label.Text, "Key");
                 if (label.RectangleToScreen(label.ClientRectangle).Right > key.RectangleToScreen(key.ClientRectangle).Left)
                     throw new Exception("Key label is not to the left of its dropdown.");
+                var altModifier = (CheckBox)dialog.Controls.Find("AltModifier", true).Single();
+                altModifier.Checked = false; key.SelectedItem = "Equals"; Application.DoEvents();
+                Equal(status.BackColor, Color.Pink); Equal(status.ForeColor, Color.White); Equal(create.Enabled, false);
+                using (var common = new Bitmap(dialog.Width, dialog.Height))
+                {
+                    dialog.DrawToBitmap(common, new Rectangle(Point.Empty, dialog.Size)); common.Save(Path.Combine(output, "HotkeyCommonConflict.png"));
+                }
+                altModifier.Checked = true;
                 key.SelectedItem = "F24"; Application.DoEvents();
                 Contains(status.Text, "Already mapped"); Equal(status.ForeColor, Color.White); Equal(status.BackColor, Color.Pink); Equal(create.Enabled, false);
                 using (var conflict = new Bitmap(dialog.Width, dialog.Height))
@@ -186,13 +207,13 @@ internal static partial class Program
                     dialog.DrawToBitmap(conflict, new Rectangle(Point.Empty, dialog.Size)); conflict.Save(Path.Combine(output, "HotkeyMapped.png"));
                 }
                 key.SelectedItem = "F23"; Application.DoEvents();
-                Equal(status.Text, "Key is available"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
+                Equal(status.Text, "Key is available for global registration"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
                 var ctrl = (CheckBox)dialog.Controls.Find("CtrlModifier", true).Single();
                 var alt = (CheckBox)dialog.Controls.Find("AltModifier", true).Single();
                 ctrl.Checked = false; alt.Checked = false;
                 Equal(create.Enabled, false); Equal(status.BackColor, Color.Pink);
                 ctrl.Checked = true; alt.Checked = true;
-                Equal(status.Text, "Key is available"); Equal(create.Enabled, true);
+                Equal(status.Text, "Key is available for global registration"); Equal(create.Enabled, true);
             }
             if (kind == TriggerKind.HotkeyMouse)
             {
@@ -201,7 +222,7 @@ internal static partial class Program
                 var create = (Button)dialog.Controls.Find("CreateTrigger", true).Single();
                 Contains(status.Text, "Already mapped"); Equal(status.BackColor, Color.Pink); Equal(create.Enabled, false);
                 mouse.SelectedItem = "RightClick";
-                Equal(status.Text, "Key is available"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
+                Equal(status.Text, "No WinOps mapping found (other apps unchecked)"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
             }
             if (kind is TriggerKind.WatchFile or TriggerKind.WatchFolder)
                 ((TextBox)dialog.Controls.Find("WatchPath", true).Single()).Text = kind == TriggerKind.WatchFile ? target : root;
