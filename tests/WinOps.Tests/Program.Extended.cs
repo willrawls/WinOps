@@ -206,9 +206,9 @@ internal static partial class Program
                     altModifier.Checked = false; key.SelectedItem = "Equals"; Application.DoEvents();
                     Equal(status.BackColor, Color.Pink); Equal(status.ForeColor, Color.White); Equal(create.Enabled, false);
                 }
-                // A common shortcut is accepted when Windows really allows it; there is no blacklist.
+                // Global registration alone does not clear a common shortcut risk.
                 altModifier.Checked = true; altModifier.Checked = false;
-                Equal(create.Enabled, true);
+                Equal(create.Enabled, false); Equal(status.BackColor, Color.Pink);
                 altModifier.Checked = true;
                 key.SelectedItem = "F24"; Application.DoEvents();
                 Contains(status.Text, "Already mapped"); Equal(status.ForeColor, Color.White); Equal(status.BackColor, Color.Pink); Equal(create.Enabled, false);
@@ -217,12 +217,14 @@ internal static partial class Program
                     dialog.DrawToBitmap(conflict, new Rectangle(Point.Empty, dialog.Size)); conflict.Save(Path.Combine(output, "HotkeyMapped.png"));
                 }
                 key.SelectedItem = "F23"; Application.DoEvents();
+                PumpUntil(() => !status.Text.StartsWith("Checking"));
                 Equal(status.Text, "No conflict found; application usage unverified"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
                 var ctrl = (CheckBox)dialog.Controls.Find("CtrlModifier", true).Single();
                 var alt = (CheckBox)dialog.Controls.Find("AltModifier", true).Single();
                 ctrl.Checked = false; alt.Checked = false;
                 Equal(create.Enabled, false); Equal(status.BackColor, Color.Pink);
                 ctrl.Checked = true; alt.Checked = true;
+                PumpUntil(() => !status.Text.StartsWith("Checking"));
                 Equal(status.Text, "No conflict found; application usage unverified"); Equal(create.Enabled, true);
             }
             if (kind == TriggerKind.HotkeyMouse)
@@ -244,8 +246,9 @@ internal static partial class Program
             Application.DoEvents();
             using var bitmap = new Bitmap(dialog.Width, dialog.Height); dialog.DrawToBitmap(bitmap, dialog.ClientRectangle with { Size = dialog.Size });
             bitmap.Save(Path.Combine(output, kind + ".png"));
+            PumpUntil(() => ((Button)dialog.Controls.Find("CreateTrigger", true).Single()).Enabled);
             ((Button)dialog.Controls.Find("CreateTrigger", true).Single()).PerformClick();
-            Application.DoEvents();
+            PumpUntil(() => dialog.DialogResult == DialogResult.OK);
             Equal(dialog.DialogResult, DialogResult.OK);
             Equal(File.Exists(Path.Combine(root, "Actions", "Created.cs")), true);
             if (kind is TriggerKind.WatchFile or TriggerKind.WatchFolder)

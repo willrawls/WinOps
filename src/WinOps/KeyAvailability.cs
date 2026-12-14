@@ -2,8 +2,23 @@ using System.Text;
 
 namespace WinOps;
 
-public sealed record KeyAvailability(bool Available, string Message, string Details = "")
+public sealed record KeyAvailability(bool Available, string Message, string Details = "", bool IsLikely = false)
 {
+    public static async Task<KeyAvailability> CheckAsync(string directory, Binding candidate, IReadOnlyList<Binding>? activeBindings = null)
+    {
+        var result = Check(directory, candidate, activeBindings);
+        return await WithAutomationAsync(candidate, result).ConfigureAwait(false);
+    }
+
+    public static async Task<KeyAvailability> WithAutomationAsync(Binding candidate, KeyAvailability result)
+    {
+        if (!result.Available && !result.IsLikely) return result;
+        var automation = await AutomationShortcuts.FindAsync(candidate).ConfigureAwait(false);
+        if (automation.Usage != null)
+            return new(false, "Shortcut exposed by a running application (UI Automation)", automation.Usage + ". " + automation.Details);
+        return result with { Details = result.Details + " " + automation.Details };
+    }
+
     public static KeyAvailability Check(string directory, Binding candidate, IReadOnlyList<Binding>? activeBindings = null)
     {
         try
@@ -19,6 +34,7 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
             {
                 using var probe = new HotkeyWindow();
                 probe.Apply([candidate]);
+                if (CommonShortcuts.Find(keyboard) is { } common) return Likely(common);
                 return new(true, "No conflict found; application usage unverified", "Checked WinOps mappings, Windows global registration, and shortcuts advertised in running applications' native menus. Private/local shortcuts, custom menus, closed applications, and keyboard hooks cannot all be discovered. This does not confirm the key is unused. Checked again when you create the trigger.");
             }
             if (candidate.Kind == TriggerKind.HotkeyMouse)
@@ -27,6 +43,7 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
                 {
                     using var probe = new HotkeyWindow();
                     probe.Apply([new Binding(new Hotkey(candidate.Mouse.Modifiers, candidate.Mouse.VirtualKey), candidate.Text[..candidate.Text.LastIndexOf('+')], candidate.ActionName)]);
+                    if (CommonShortcuts.Find(keyboard) is { } common) return Likely(common);
                     return new(true, "No conflict found; application/mouse usage unverified", "Checked WinOps bindings, Windows global registration and running applications' native menus for the held keyboard shortcut. Private shortcuts and the complete mouse combination cannot be verified.");
                 }
                 return new(true, "No WinOps conflict; external mouse use is unverified", "Checked actual overlapping WinOps mouse bindings. Windows has no exclusive mouse-shortcut registration/query API, so external mouse conflicts cannot be verified.");
@@ -35,6 +52,9 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
         }
         catch (Exception ex) { return new(false, "Key is unavailable", ex.Message); }
     }
+
+    private static KeyAvailability Likely(string command) => new(false, "Likely in use — common shortcut",
+        command + ". This is a common-shortcut list match, not a confirmed binding in a running application. Choose a less common combination. Other application usage remains unverified.", IsLikely: true);
 
     private static bool Conflicts(Binding first, Binding second)
     {

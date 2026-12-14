@@ -15,6 +15,7 @@ internal static partial class Program
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         if (args.Contains("--shortcut-host")) return ShortcutHost(args[^1]);
+        if (args.Contains("--uia-host")) return AutomationHost(args[^1]);
         Directory.CreateDirectory(Temp);
         try
         {
@@ -65,6 +66,7 @@ internal static partial class Program
             Check("Oversized/offscreen window is clamped", () =>
                 Equal(MoveToOtherMonitor.MapRectangle(new Rectangle(-500, -500, 4000, 3000), new Rectangle(0, 0, 1920, 1080), new Rectangle(1920, 0, 1280, 720), 1), new Rectangle(1920, 0, 1280, 720)));
             Check("Actual global hotkey conflict and rollback", TestRegistration);
+            AutomationChecks();
             ExtendedChecks(args);
             ActionChecks(args);
             DisabledChecks(args);

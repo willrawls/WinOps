@@ -7,6 +7,7 @@ public sealed class NewTriggerDialog : Form
     private readonly Action<IReadOnlyList<Binding>> _validate;
     private readonly Action<Exception>? _reportError;
     private readonly Func<Binding, KeyAvailability> _checkAvailability;
+    private int _availabilityVersion;
     private readonly DialogPreferences _preferences;
     private readonly string _initialTemplate;
     private readonly ToolTip _tooltips = new();
@@ -94,8 +95,8 @@ public sealed class NewTriggerDialog : Form
             {
                 Name = "AvailabilityScope", AutoSize = true, MaximumSize = new Size(ClientSize.Width - 64, 0),
                 Text = kind == TriggerKind.Hotkey
-                    ? "Checks WinOps, Windows registrations and running apps' native menus. Private application shortcuts remain unverified."
-                    : "Checks WinOps, Windows and live menus for the held key. Private shortcuts and external mouse use remain unverified."
+                    ? "Checks WinOps, Windows, live menus, UI Automation and common shortcuts. Undetectable application usage remains unverified."
+                    : "Checks WinOps, Windows, live menus, UI Automation and common shortcuts for the held key. External mouse usage remains unverified."
             });
         if (!IsWatch) _action.Items.AddRange(Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs").Select(Path.GetFileNameWithoutExtension).Order().Cast<object>().ToArray());
         _action.Items.Add("New Action…");
@@ -146,7 +147,7 @@ public sealed class NewTriggerDialog : Form
         _tooltips.SetToolTip(_template, _template.Text);
         UpdateNewAction(); UpdatePreview();
         if (IsWatch) LoadWatchDefaults();
-        Activated += (_, _) => UpdateAvailability();
+        Activated += (_, _) => { _ = UpdateAvailability(); };
     }
 
     public static string DisplayName(TriggerKind kind) => kind switch
@@ -179,25 +180,37 @@ public sealed class NewTriggerDialog : Form
     {
         _preview.Text = _kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse ? "Trigger: " + GestureText() : "Trigger: " + _path.Text;
         _tooltips.SetToolTip(_path, _path.Text);
-        UpdateAvailability();
+        _ = UpdateAvailability();
     }
-    private bool UpdateAvailability()
+    private async Task<bool> UpdateAvailability()
     {
         if (IsWatch) { _create.Enabled = _templateValid; return _templateValid; }
+        var version = ++_availabilityVersion;
         KeyAvailability result;
         try
         {
             var prefix = _kind == TriggerKind.HotkeyMouse ? "HotkeyMouse:" : "";
             var candidate = Configuration.Parse(prefix + GestureText() + "=AvailabilityCheck").Single();
             result = _checkAvailability(candidate);
+            if (result.Available || result.IsLikely)
+            {
+                ShowAvailability(result.IsLikely ? result : new(true, "Checking application shortcuts…", "UI Automation is checking exposed shortcuts. Unexposed shortcuts remain unverified."), checking: true);
+                result = await KeyAvailability.WithAutomationAsync(candidate, result);
+                if (IsDisposed || version != _availabilityVersion) return false;
+            }
         }
         catch (Exception ex) { result = new(false, "Choose a valid key combination", ex.Message); }
+        if (IsDisposed || version != _availabilityVersion) return false;
+        ShowAvailability(result);
+        return result.Available;
+    }
+    private void ShowAvailability(KeyAvailability result, bool checking = false)
+    {
         _availability.Text = result.Message;
         _availability.ForeColor = result.Available ? Color.Yellow : Color.White;
         _availability.BackColor = result.Available ? Color.Blue : Color.Pink;
         _tooltips.SetToolTip(_availability, result.Details);
-        _create.Enabled = result.Available;
-        return result.Available;
+        _create.Enabled = result.Available && !checking;
     }
     private void LoadWatchDefaults()
     {
@@ -228,11 +241,11 @@ public sealed class NewTriggerDialog : Form
             if (browser.ShowDialog(this) == DialogResult.OK) { _path.Text = browser.FileName; RememberDirectory(Path.GetDirectoryName(browser.FileName)!); }
         }
     }
-    private void Save()
+    private async void Save()
     {
         try
         {
-            if (!UpdateAvailability()) return;
+            if (!await UpdateAvailability()) return;
             var newAction = _newAction.Enabled;
             var name = newAction ? _name.Text.Trim() : (string)_action.SelectedItem!;
             var prefix = _kind switch { TriggerKind.HotkeyMouse => "HotkeyMouse:", TriggerKind.WatchFolder => "WatchFolder:", TriggerKind.WatchFile => "WatchFile:", _ => "" };
