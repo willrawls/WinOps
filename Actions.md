@@ -2,15 +2,15 @@
 
 ## TL;DR
 
-Use **Run Action** to run an action, **Edit Action** to edit its source, and **New** to create triggers. Save action source to compile/reload; failures go to WinOps.log. The QWERTY selector accepts one regular key plus any supported modifiers; Clear removes the regular key. The slow UI Automation scan runs once at startup; missing shortcut information remains unverified. See [README.md](README.md) for the programmer API and full instructions.
+Use **Run** to run an action, **Edit** to edit its source, and **New** to create triggers. Save action source to compile/reload; failures go to WinOps.log. The QWERTY selector accepts one regular key plus any supported modifiers; Clear removes the regular key. The slow UI Automation scan runs once at startup; missing shortcut information remains unverified. See [README.md](README.md) for the programmer API and full instructions.
 
 Generated from the last successfully loaded configuration and action files.
 
-The tray's **Run Action** submenu lists every loaded action, including unbound ones. Click an action to run it; actions requiring a path open a file/folder input dialog with Browse. Descriptions below come from each action's read-only `Description` property.
+The tray's **Run** submenu lists every loaded action, including unbound ones. Click an action to run it; actions requiring a path open a file/folder input dialog with Browse. Descriptions below come from each action's read-only `Description` property.
 
 WinOps runs in the system tray and optionally starts at sign-in. Right-click for **New → Hotkey**, **Hotkey+Mouse**, **Watch Folder**, or **Watch File**. Choose an action or **New Action…** to name an action and select a template by full path or Browse. Single-click the tray to open configuration; double-click to reload. The checked **Enabled** item toggles to **Stopped**, blocking new executions and discarding pending watch events. Existing executions finish. Save a top-level `Actions/*.cs` file to compile and reload it automatically. A failed reload keeps the previous working configuration active; see `WinOps.log` for details. Action exceptions are logged and later hotkeys remain usable. See [README.md](README.md) for configuration, templates, deployment, and limitations.
 
-Folder actions receive `context.FolderPath`; file actions receive `context.FilePath` (absolute paths). Both also receive `ChangedPath` and `ChangeType`. Watches cover immediate children and coalesce bursts. The log contains only startup, shutdown, warnings, and errors. Use **Edit Action** for action code and **Edit Template** for templates. See [README.md](README.md) for template examples and watch setup.
+Folder actions receive `context.FolderPath`; file actions receive `context.FilePath` (absolute paths). Both also receive `ChangedPath` and `ChangeType`. Watches cover immediate children and coalesce bursts. The log contains only startup, shutdown, warnings, and errors. Use **Edit** for action code and **Template** for templates. See [README.md](README.md) for template examples and watch setup.
 
 | Action | Hotkey | Hotkey + mouse | Folder to watch | File to watch | Source |
 | --- | --- | --- | --- | --- | --- |
