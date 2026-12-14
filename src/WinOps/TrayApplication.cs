@@ -114,7 +114,7 @@ public sealed class TrayApplication : ApplicationContext
         }
         foreach (var (name, action) in _actions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            var item = new ToolStripMenuItem(name + (action.Metadata.Input == ActionInputKind.None ? "" : "…"))
+            var item = new ToolStripMenuItem(System.Text.RegularExpressions.Regex.Replace(name, "(?<!^)([A-Z])", " $1") + (action.Metadata.Input == ActionInputKind.None ? "" : "…"))
             { Tag = name, ToolTipText = action.Metadata.Description };
             item.Click += (_, _) =>
             {
