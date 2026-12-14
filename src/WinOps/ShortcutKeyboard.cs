@@ -42,7 +42,7 @@ public sealed class ShortcutKeyboard : UserControl
         body.Controls.Add(keyboard, 0, 0);
         var navigation = Grid(3, 6);
         var nav = new[] { "Insert", "Home", "PageUp", "Delete", "End", "PageDown", "", "", "", "", "Up", "", "Left", "Down", "Right", "", "", "" };
-        for (var i = 0; i < nav.Length; i++) if (nav[i].Length != 0) navigation.Controls.Add(Key(nav[i], nav[i]), i % 3, i / 3);
+        for (var i = 0; i < nav.Length; i++) if (nav[i].Length != 0) navigation.Controls.Add(Key(nav[i], nav[i] switch { "PageUp" => "PgUp", "PageDown" => "PgDn", "Insert" => "Ins", "Delete" => "Del", _ => nav[i] }), i % 3, i / 3);
         body.Controls.Add(navigation, 1, 0); layout.Controls.Add(body);
 
         // Extended function keys and the numeric keypad remain available without replacing the QWERTY rows.

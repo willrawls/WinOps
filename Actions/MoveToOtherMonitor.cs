@@ -62,6 +62,7 @@ public sealed class MoveToOtherMonitor : IWinOpsAction
 
     public static Rectangle MapRectangle(Rectangle window, Rectangle source, Rectangle target, double dpiScale)
     {
+        // Preserve relative position and physical size across different DPI/work areas, clamping oversized windows.
         var width = Math.Clamp((int)Math.Round(window.Width * dpiScale), 1, target.Width);
         var height = Math.Clamp((int)Math.Round(window.Height * dpiScale), 1, target.Height);
         var xRatio = Math.Clamp((window.Left - source.Left) / (double)Math.Max(1, source.Width - window.Width), 0, 1);
@@ -72,6 +73,7 @@ public sealed class MoveToOtherMonitor : IWinOpsAction
 
     private static uint MonitorDpi(Screen screen)
     {
+        // Use a point inside the monitor so negative-origin and vertically stacked layouts resolve correctly.
         var point = new Point(screen.Bounds.Left + screen.Bounds.Width / 2, screen.Bounds.Top + screen.Bounds.Height / 2);
         var monitor = MonitorFromPoint(point, 2);
         var result = GetDpiForMonitor(monitor, 0, out var x, out _);

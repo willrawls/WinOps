@@ -27,10 +27,12 @@ public sealed class FileFingerprint : IWatchAction
         long? size = null;
         if (File.Exists(file))
         {
+            // Allow editor replacement/writes while reading. A missing file is recorded as a deletion below.
             using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             size = input.Length; hash = Convert.ToHexString(SHA256.HashData(input));
         }
         var reports = Path.Combine(context.DataDirectory, "Reports"); Directory.CreateDirectory(reports);
+        // Keep generated output outside the watched source to avoid feeding report writes back into the watch.
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(file.ToUpperInvariant())))[..12];
         var path = Path.Combine(reports, "FileFingerprint-" + key + ".json");
         File.WriteAllText(path, JsonSerializer.Serialize(new { FilePath = file, Exists = hash != null, SizeBytes = size, SHA256 = hash, GeneratedUtc = DateTimeOffset.UtcNow }, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));

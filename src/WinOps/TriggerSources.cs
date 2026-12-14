@@ -118,6 +118,7 @@ public sealed class TriggerSources : IDisposable
         }
         private Snapshot Read()
         {
+            // Snapshot metadata rather than contents: ordinary polling should be cheap and read-only.
             var path = _binding.Path!;
             var entries = new Dictionary<string, Stamp>(StringComparer.OrdinalIgnoreCase);
             if (_binding.Kind == TriggerKind.WatchFile)
@@ -137,6 +138,7 @@ public sealed class TriggerSources : IDisposable
         }
         private void Check()
         {
+            // Timer callbacks can overlap. Only one comparison may advance this watch's baseline at a time.
             if (!_enabled() || Interlocked.CompareExchange(ref _checking, 1, 0) != 0) return;
             var epoch = _epoch();
             try
@@ -144,10 +146,12 @@ public sealed class TriggerSources : IDisposable
                 var current = Read(); Snapshot? previous;
                 lock (_gate)
                 {
+                    // Stop/resume can happen during disk I/O; reject results from the old execution epoch.
                     if (_disposed || !_enabled() || _epoch() != epoch) return;
                     previous = _previous; _previous = current; _lastError = null;
                 }
                 if (previous == null) return;
+                // Coalesce into one invocation; folder actions can enumerate to discover every changed child.
                 var added = current.Entries.Keys.FirstOrDefault(path => !previous.Entries.ContainsKey(path));
                 var removed = previous.Entries.Keys.FirstOrDefault(path => !current.Entries.ContainsKey(path));
                 var modified = current.Entries.FirstOrDefault(item => previous.Entries.TryGetValue(item.Key, out var before) && before != item.Value).Key;
@@ -249,6 +253,7 @@ public sealed class MouseHook : IDisposable
     {
         _callback = (code, message, data) =>
         {
+            // Low-level hook callbacks must return promptly. Dispatch queues work; it must not execute action code here.
             if (code >= 0)
             {
                 try
@@ -260,6 +265,7 @@ public sealed class MouseHook : IDisposable
                     };
                     if (button != null)
                     {
+                        // Sample modifier state only for a mouse-button event, without recording keyboard input.
                         uint modifiers = 0;
                         if (IsDown(0x12)) modifiers |= 1;
                         if (IsDown(0x11)) modifiers |= 2;
@@ -272,6 +278,7 @@ public sealed class MouseHook : IDisposable
             }
             return CallNextHookEx(_handle, code, message, data); // Never swallow the user's click.
         };
+        // WH_MOUSE_LL observes clicks. Keep the delegate rooted for the complete native hook lifetime.
         _handle = SetWindowsHookEx(14, _callback, GetModuleHandle(null), 0);
         if (_handle == 0) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot install mouse trigger hook.");
     }

@@ -29,6 +29,7 @@ public sealed class FolderSnapshot : IWatchAction
         var entries = new DirectoryInfo(folder).EnumerateFileSystemInfos().OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
             .Select(f => new { f.Name, Kind = f is DirectoryInfo ? "Folder" : "File", SizeBytes = f is FileInfo file ? (long?)file.Length : null, LastWriteUtc = f.LastWriteTimeUtc }).ToArray();
         var reports = Path.Combine(context.DataDirectory, "Reports"); Directory.CreateDirectory(reports);
+        // A stable path-derived report name avoids overwriting reports for different watched folders.
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(folder).ToUpperInvariant())))[..12];
         var path = Path.Combine(reports, "FolderSnapshot-" + key + ".json");
         File.WriteAllText(path, JsonSerializer.Serialize(new { FolderPath = Path.GetFullPath(folder), GeneratedUtc = DateTimeOffset.UtcNow, Entries = entries }, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));

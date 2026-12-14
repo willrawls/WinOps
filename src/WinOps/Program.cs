@@ -13,6 +13,7 @@ internal static class Program
         {
             log.VerifyWritable();
             ApplicationConfiguration.Initialize();
+            // CLI validation loads contracts/configuration but does not start the desktop-wide startup scan.
             if (args.Length != 0)
             {
                 if (args.Length != 1) throw new ArgumentException("Use one of: --validate, --check-hotkeys, --install-startup, --uninstall-startup.");
@@ -47,6 +48,7 @@ internal static class Program
                 return 1;
             }
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            // Normal exceptions can be reported here; native corruption/process termination cannot be contained.
             Application.ThreadException += (_, e) =>
             {
                 log.Error("Unexpected UI error.", e.Exception);
@@ -56,6 +58,7 @@ internal static class Program
             TaskScheduler.UnobservedTaskException += (_, e) => { log.Error("Unobserved background error.", e.Exception); e.SetObserved(); };
             log.Startup("WinOps starting.");
             using var app = new TrayApplication(directory, log);
+            // The message loop services native hotkeys, tray controls, clipboard marshaling and source reloads.
             Application.Run(app);
             mutex.ReleaseMutex();
             return 0;

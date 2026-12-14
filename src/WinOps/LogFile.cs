@@ -20,12 +20,14 @@ public sealed class LogFile(string directory)
 
     private void Append(string category, string message, Exception? exception = null)
     {
+        // Actions and UI callbacks may log concurrently; rotate and append as one serialized operation.
         lock (_gate)
         {
             try
             {
                 if (File.Exists(Path) && new FileInfo(Path).Length >= 2 * 1024 * 1024)
                 {
+                    // Move older backups first to retain the newest three rotations.
                     for (var i = 2; i >= 1; i--)
                         if (File.Exists($"{Path}.{i}")) File.Move($"{Path}.{i}", $"{Path}.{i + 1}", true);
                     File.Move(Path, $"{Path}.1", true);
@@ -38,6 +40,7 @@ public sealed class LogFile(string directory)
 
     public void VerifyWritable()
     {
+        // Detect a non-writable install directory before startup continues into tray initialization.
         using var stream = new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
     }
 }
