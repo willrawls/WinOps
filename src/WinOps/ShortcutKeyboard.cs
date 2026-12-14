@@ -19,10 +19,14 @@ public sealed class ShortcutKeyboard : UserControl
 
     public ShortcutKeyboard()
     {
-        Name = "ShortcutKeyboard"; Dock = DockStyle.Top; AutoSize = true; AutoScaleMode = AutoScaleMode.Inherit;
-        var layout = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1 };
+        // Percentage grids must not AutoSize to every button's preferred width, or the keyboard grows offscreen.
+        Name = "ShortcutKeyboard"; Dock = DockStyle.Top; AutoSize = false; Height = 400; AutoScaleMode = AutoScaleMode.Inherit;
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foreach (var height in new[] { 36, 236, 80 }) layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(layout);
-        var selection = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
+        var selection = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
         selection.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         selection.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var clear = new Button { Name = "ClearKey", Text = "Clear", AutoSize = true, AccessibleName = "Clear selected regular key" };
@@ -30,7 +34,7 @@ public sealed class ShortcutKeyboard : UserControl
         selection.Controls.Add(_selected, 0, 0); selection.Controls.Add(clear, 1, 0); layout.Controls.Add(selection);
 
         // Thirty width units preserve the familiar staggered US QWERTY shape while resizing with the dialog.
-        var body = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 81)); body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 19));
         var keyboard = Grid(30, 6);
         AddRow(0, ("Escape", "Esc", 2), ("F1", "F1", 2), ("F2", "F2", 2), ("F3", "F3", 2), ("F4", "F4", 2), ("F5", "F5", 2), ("F6", "F6", 2), ("F7", "F7", 2), ("F8", "F8", 2), ("F9", "F9", 2), ("F10", "F10", 2), ("F11", "F11", 2), ("F12", "F12", 2), ("PrintScreen", "PrtSc", 2), ("Pause", "Pause", 2));
@@ -46,7 +50,7 @@ public sealed class ShortcutKeyboard : UserControl
         body.Controls.Add(navigation, 1, 0); layout.Controls.Add(body);
 
         // Extended function keys and the numeric keypad remain available without replacing the QWERTY rows.
-        var extras = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
+        var extras = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true };
         foreach (var key in Enumerable.Range(13, 12).Select(i => "F" + i).Concat(new[] { "NumLock", "ScrollLock" }).Concat(Enumerable.Range(0, 10).Select(i => "Numpad" + i)))
         {
             var button = Key(key, key); button.Size = new Size(key.StartsWith("Numpad") ? 74 : 60, 32); button.Dock = DockStyle.None; extras.Controls.Add(button);
@@ -64,7 +68,7 @@ public sealed class ShortcutKeyboard : UserControl
 
     private static TableLayoutPanel Grid(int columns, int rows)
     {
-        var grid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = columns, RowCount = rows, Margin = new Padding(0, 4, 0, 4) };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = columns, RowCount = rows, Margin = new Padding(0, 4, 0, 4) };
         for (var i = 0; i < columns; i++) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
         for (var i = 0; i < rows; i++) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         return grid;

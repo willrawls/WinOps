@@ -56,6 +56,8 @@ public sealed class NewTriggerDialog : Form
         outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Controls.Add(outer);
         var table = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, AutoScroll = true };
+        // Keep path rows and the virtual keyboard inside the viewport; allow vertical scrolling for smaller monitors.
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         outer.Controls.Add(table, 0, 0);
         table.Controls.Add(new Label { Text = IsWatch ? "Choose the watched path, enter an action name, and select a C# watch template." : "Choose a trigger and an existing action, or create an action from a C# template.", AutoSize = true, MaximumSize = new Size(1000, 0) });
         if (kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse)
