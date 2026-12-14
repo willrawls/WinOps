@@ -33,6 +33,8 @@ Folder snapshots list immediate children, sizes, and UTC modification times. Fil
 
 Text, configuration, and C# files open in Notepad++ when it can be found through Windows App Paths, PATH, or common installation folders; otherwise Notepad is used. Markdown opens with the registered `.md` handler. If there is no handler, WinOps tries MarkText, then the text-editor fallback. Folders open in Explorer.
 
+Notepad/Notepad++ windows open on the monitor under the mouse when you request the file. WinOps also handles a reused editor window/tab, preserves maximization, and fits oversized windows into that monitor's working area. It waits briefly for the editor to load; a window it cannot identify or move produces a warning in the log. Other handlers keep their own placement behavior.
+
 ## Create a trigger through the tray menu
 
 Right-click the tray icon, open **New**, and choose:
@@ -46,9 +48,9 @@ Right-click the tray icon, open **New**, and choose:
 
 Dialogs have wide, resizable path fields. Hover over a path to see it in a tooltip. File browsers remember selected directories; their initial working folder is `%USERPROFILE%\Documents\WinOps`, created if needed. Watch path text comes from its selected template (the built-in defaults are listed below). Choosing another directory or successfully creating a watch remembers that directory for browsing on future runs.
 
-The **Key** label sits to the left of the key dropdown. Changing a key, modifier, or mouse button immediately checks actual bindings. **White on pink** means a configured/active WinOps conflict, a Windows global-registration failure, or invalid input; Create is disabled. There is no common-shortcut blacklist: keys are never rejected merely because applications commonly use them. Hover over the status for details.
+The **Key** label sits to the left of the key dropdown. Changing a key, modifier, or mouse button immediately checks actual bindings. **White on pink** means a configured/active WinOps conflict, a Windows global-registration failure, a shortcut advertised in a running application's native menu, or invalid input; Create is disabled. The details identify the application and advertised command. There is no common-shortcut blacklist: keys are never rejected merely because applications commonly use them. Hover over the status for details.
 
-**Yellow on blue** says **Key is available for global registration**, not that it is unused in every application. Applications can handle local shortcuts or keyboard hooks without registering them; WinOps cannot enumerate all of those. Mouse checks detect actual overlapping WinOps mouse bindings and keyboard bindings using the held key. If there is a held key, its keyboard part is also tested against Windows global registrations. Windows cannot verify whether another application uses the complete mouse combination, so the status explicitly says it remains unverified. Saving checks again.
+**Yellow on blue** says **No conflict found; application usage unverified**. It never claims that a key is unused in every application. The live menu scan can discover bindings such as an editor's Copy command, but custom/hidden/localized menus, private accelerator tables, closed applications, and keyboard hooks cannot all be inspected. Advertised menu text is evidence of an application's binding, rather than proof that its command is currently enabled. Mouse checks detect actual overlapping WinOps bindings; a held keyboard shortcut is checked against Windows global registrations and the same live application menus. Windows cannot verify the complete mouse combination. Saving checks again. A global registration may succeed for Ctrl+C even when an application uses it locally; these are separate Windows mechanisms.
 
 Choose an existing action from the dropdown, or select **New Action…**:
 

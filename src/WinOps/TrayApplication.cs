@@ -316,7 +316,7 @@ public sealed class TrayApplication : ApplicationContext
     private void NotifyError(string message) => _tray.ShowBalloonTip(8000, "WinOps", message, ToolTipIcon.Error);
     private void Open(string path)
     {
-        try { FileOpener.Open(path); }
+        try { FileOpener.Open(path, message => Post(() => _log.Warning(message))); }
         catch (Exception ex) { _log.Error($"Cannot open '{path}'.", ex); NotifyError(ex.Message); }
     }
     private void Post(Action action)

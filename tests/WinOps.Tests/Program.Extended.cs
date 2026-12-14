@@ -82,9 +82,9 @@ internal static partial class Program
                 Equal(KeyAvailability.Check(root, Configuration.Parse("HotkeyMouse:Ctrl+Alt+Shift+F10+LeftClick=Candidate").Single()).Available, false);
             }
             var available = KeyAvailability.Check(root, candidate);
-            Equal(available.Available, true); Contains(available.Message, "global registration"); Contains(available.Details, "Application-local");
+            Equal(available.Available, true); Contains(available.Message, "unverified"); Contains(available.Details, "does not confirm");
             var mouse = KeyAvailability.Check(root, Configuration.Parse("HotkeyMouse:Ctrl+Alt+Shift+F10+LeftClick=Candidate").Single());
-            Equal(mouse.Available, true); Contains(mouse.Message, "Windows check"); Contains(mouse.Details, "cannot verify");
+            Equal(mouse.Available, true); Contains(mouse.Message, "unverified"); Contains(mouse.Details, "cannot be verified");
         });
         Check("Enabled/stopped state persists", () =>
         {
@@ -217,13 +217,13 @@ internal static partial class Program
                     dialog.DrawToBitmap(conflict, new Rectangle(Point.Empty, dialog.Size)); conflict.Save(Path.Combine(output, "HotkeyMapped.png"));
                 }
                 key.SelectedItem = "F23"; Application.DoEvents();
-                Equal(status.Text, "Key is available for global registration"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
+                Equal(status.Text, "No conflict found; application usage unverified"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
                 var ctrl = (CheckBox)dialog.Controls.Find("CtrlModifier", true).Single();
                 var alt = (CheckBox)dialog.Controls.Find("AltModifier", true).Single();
                 ctrl.Checked = false; alt.Checked = false;
                 Equal(create.Enabled, false); Equal(status.BackColor, Color.Pink);
                 ctrl.Checked = true; alt.Checked = true;
-                Equal(status.Text, "Key is available for global registration"); Equal(create.Enabled, true);
+                Equal(status.Text, "No conflict found; application usage unverified"); Equal(create.Enabled, true);
             }
             if (kind == TriggerKind.HotkeyMouse)
             {

@@ -21,12 +21,17 @@ public static class FileOpener
         return new(findApplication("notepad++.exe") ?? "notepad.exe", path, false);
     }
 
-    public static void Open(string path)
+    public static void Open(string path, Action<string>? warning = null)
     {
         var plan = Resolve(path, Directory.Exists(path), FindApplication, HasAssociation);
+        var target = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var program = plan.UseShell ? AssociatedProgram(Path.GetExtension(path)) : plan.Program;
+        var placeEditor = !Directory.Exists(path) && program != null && EditorPlacement.IsEditor(program);
+        var before = placeEditor ? EditorPlacement.Windows() : null;
         var info = new ProcessStartInfo(plan.Program) { UseShellExecute = plan.UseShell };
         if (plan.Argument != null) info.ArgumentList.Add(plan.Argument);
-        Process.Start(info);
+        using var process = Process.Start(info);
+        if (before != null) _ = EditorPlacement.FollowOpen(path, target, before, warning);
     }
 
     public static string? FindApplication(string executable)
@@ -65,6 +70,13 @@ public static class FileOpener
         var text = new StringBuilder(32768);
         uint length = (uint)text.Capacity;
         return AssocQueryString(0, 1, extension, "open", text, ref length) == 0 && text.Length != 0;
+    }
+
+    private static string? AssociatedProgram(string extension)
+    {
+        var text = new StringBuilder(32768);
+        uint length = (uint)text.Capacity;
+        return AssocQueryString(0, 2, extension, "open", text, ref length) == 0 ? text.ToString() : null;
     }
 
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]

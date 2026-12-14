@@ -14,6 +14,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        if (args.Contains("--shortcut-host")) return ShortcutHost(args[^1]);
         Directory.CreateDirectory(Temp);
         try
         {
@@ -68,6 +69,7 @@ internal static partial class Program
             ActionChecks(args);
             DisabledChecks(args);
             WatchTemplateChecks();
+            EditorAndShortcutChecks(args);
             if (args.Contains("--desktop")) Check("Move real test window; preserve maximized state", TestDesktop);
         }
         finally

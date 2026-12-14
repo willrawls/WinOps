@@ -94,8 +94,8 @@ public sealed class NewTriggerDialog : Form
             {
                 Name = "AvailabilityScope", AutoSize = true, MaximumSize = new Size(ClientSize.Width - 64, 0),
                 Text = kind == TriggerKind.Hotkey
-                    ? "Checks actual WinOps mappings and Windows global registrations. Application-local shortcuts cannot all be queried."
-                    : "Checks actual overlapping WinOps mappings and Windows registration of a held key. External mouse use cannot be verified."
+                    ? "Checks WinOps, Windows registrations and running apps' native menus. Private application shortcuts remain unverified."
+                    : "Checks WinOps, Windows and live menus for the held key. Private shortcuts and external mouse use remain unverified."
             });
         if (!IsWatch) _action.Items.AddRange(Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs").Select(Path.GetFileNameWithoutExtension).Order().Cast<object>().ToArray());
         _action.Items.Add("New Action…");
