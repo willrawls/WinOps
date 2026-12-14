@@ -1,0 +1,111 @@
+param([string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot))
+$ErrorActionPreference = 'Stop'
+if (Get-Process WinOps -ErrorAction SilentlyContinue) { throw 'Exit WinOps before running the isolated smoke test.' }
+$temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$testDirectory = Join-Path $temporaryRoot ('WinOps.Smoke.' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $testDirectory | Out-Null
+$process = $null
+function Read-Log {
+    if (-not (Test-Path -LiteralPath $logPath)) { return '' }
+    $stream = [IO.File]::Open($logPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    $reader = [IO.StreamReader]::new($stream)
+    try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+}
+function Wait-Log([string]$Expected, [int]$After = 0) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt 15) {
+        if ($process.HasExited) { throw "WinOps exited unexpectedly: $($process.ExitCode)" }
+        $text = Read-Log
+        if ($text.Length -ge $After -and $text.Substring($After).Contains($Expected)) { return }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Timed out waiting for '$Expected'. Log: $text"
+}
+function Log-Offset { return (Read-Log).Length }
+function Action-Source([string]$Body) {
+    return "using WinOps; public sealed class MoveToOtherMonitor : IWinOpsAction { public void Execute(ActionContext c) { $Body } }"
+}
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class WinOpsSmokeNative {
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, IntPtr className, IntPtr title);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int count);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+}
+'@
+try {
+    Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'publish') | Copy-Item -Destination $testDirectory -Recurse
+    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'WinOps.config') -Destination $testDirectory
+    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'Actions') -Destination $testDirectory -Recurse
+    $sourcePath = Join-Path $testDirectory 'Actions\MoveToOtherMonitor.cs'
+    $configPath = Join-Path $testDirectory 'WinOps.config'
+    $logPath = Join-Path $testDirectory 'WinOps.log'
+    [IO.File]::WriteAllText($sourcePath, (Action-Source 'c.Log("smoke-v1");'))
+    $process = Start-Process -FilePath (Join-Path $testDirectory 'WinOps.exe') -PassThru -WindowStyle Hidden
+    Wait-Log 'Reload successful:'
+    $window = [IntPtr]::Zero
+    do {
+        $window = [WinOpsSmokeNative]::FindWindowEx([IntPtr](-3), $window, [IntPtr]::Zero, [IntPtr]::Zero)
+        [uint32]$ownerId = 0
+        [void][WinOpsSmokeNative]::GetWindowThreadProcessId($window, [ref]$ownerId)
+        $caption = [Text.StringBuilder]::new(256)
+        [void][WinOpsSmokeNative]::GetWindowText($window, $caption, 256)
+        if ($ownerId -eq $process.Id -and $caption.ToString() -eq 'WinOps.Hotkeys') { break }
+    } while ($window -ne [IntPtr]::Zero)
+    if ($window -eq [IntPtr]::Zero) { throw 'Could not locate the smoke-test hotkey window.' }
+    $offset = Log-Offset
+    [void][WinOpsSmokeNative]::PostMessage($window, 0x312, [IntPtr]1, [IntPtr]::Zero)
+    Wait-Log 'smoke-v1' $offset
+    Write-Host 'PASS published host dispatches its initial action'
+
+    $offset = Log-Offset
+    [IO.File]::WriteAllText($sourcePath, 'invalid C# source')
+    Wait-Log 'reload rejected' $offset
+    $offset = Log-Offset
+    [void][WinOpsSmokeNative]::PostMessage($window, 0x312, [IntPtr]1, [IntPtr]::Zero)
+    Wait-Log 'smoke-v1' $offset
+    Write-Host 'PASS broken save retains executable previous version'
+
+    $offset = Log-Offset
+    $replacement = Join-Path $testDirectory 'Actions\replacement.tmp'
+    [IO.File]::WriteAllText($replacement, (Action-Source 'c.Log("smoke-v2");'))
+    Move-Item -LiteralPath $replacement -Destination $sourcePath -Force
+    Wait-Log 'Reload successful:' $offset
+    $offset = Log-Offset
+    [void][WinOpsSmokeNative]::PostMessage($window, 0x312, [IntPtr]1, [IntPtr]::Zero)
+    Wait-Log 'smoke-v2' $offset
+    Write-Host 'PASS editor replace-on-save loads the new action'
+
+    $offset = Log-Offset
+    [IO.File]::WriteAllText($configPath, 'Ctrl+Alt+Shift+F10=MoveToOtherMonitor')
+    Wait-Log 'Reload successful:' $offset
+    $documentation = [IO.File]::ReadAllText((Join-Path $testDirectory 'Actions.md'))
+    if (-not $documentation.Contains('Ctrl+Alt+Shift+F10')) { throw 'Actions.md did not update its hotkey.' }
+    Write-Host 'PASS configuration save updates live bindings and action documentation'
+
+    $offset = Log-Offset
+    [IO.File]::WriteAllText($sourcePath, (Action-Source 'throw new System.Exception("smoke intentional exception");'))
+    Wait-Log 'Reload successful:' $offset
+    $offset = Log-Offset
+    [void][WinOpsSmokeNative]::PostMessage($window, 0x312, [IntPtr]2, [IntPtr]::Zero)
+    Wait-Log 'smoke intentional exception' $offset
+    if ($process.HasExited) { throw 'Action exception crashed the host.' }
+    $offset = Log-Offset
+    [IO.File]::WriteAllText($sourcePath, (Action-Source 'c.Log("smoke-recovered");'))
+    Wait-Log 'Reload successful:' $offset
+    $offset = Log-Offset
+    [void][WinOpsSmokeNative]::PostMessage($window, 0x312, [IntPtr]2, [IntPtr]::Zero)
+    Wait-Log 'smoke-recovered' $offset
+    Write-Host 'PASS host executes later actions after an action exception'
+}
+finally {
+    if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
+    $resolvedTestDirectory = [IO.Path]::GetFullPath($testDirectory)
+    if (-not $resolvedTestDirectory.StartsWith($temporaryRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        -not ([IO.Path]::GetFileName($resolvedTestDirectory)).StartsWith('WinOps.Smoke.')) {
+        throw 'Refusing to delete an unexpected temporary path.'
+    }
+    Remove-Item -LiteralPath $resolvedTestDirectory -Recurse -Force
+}

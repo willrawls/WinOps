@@ -1,0 +1,123 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace WinOps;
+
+public sealed class CompiledAction : IDisposable
+{
+    private readonly AssemblyLoadContext _loadContext;
+    private readonly Type _type;
+    public string Fingerprint { get; }
+    internal CompiledAction(AssemblyLoadContext context, Type type, string fingerprint)
+        => (_loadContext, _type, Fingerprint) = (context, type, fingerprint);
+
+    public void Execute(ActionContext context)
+        => ((IWinOpsAction)Activator.CreateInstance(_type)!).Execute(context);
+
+    // Unload is deferred by the CLR while an executing action still holds a reference.
+    public void Dispose() => _loadContext.Unload();
+}
+
+public sealed class ActionCompiler
+{
+    private static readonly Lazy<MetadataReference[]> References = new(() =>
+        ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("Runtime reference list unavailable."))
+        .Split(Path.PathSeparator).Append(typeof(IWinOpsAction).Assembly.Location)
+        .Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray());
+
+    public static string Fingerprint(string source) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
+
+    public CompiledAction Compile(string path, string source)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var tree = CSharpSyntaxTree.ParseText(source, path: path, encoding: Encoding.UTF8);
+        var compilation = CSharpCompilation.Create($"WinOpsAction_{name}_{Guid.NewGuid():N}", [tree], References.Value,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release));
+        using var pe = new MemoryStream();
+        using var pdb = new MemoryStream();
+        var result = compilation.Emit(pe, pdb, options: new Microsoft.CodeAnalysis.Emit.EmitOptions(
+            debugInformationFormat: Microsoft.CodeAnalysis.Emit.DebugInformationFormat.PortablePdb));
+        if (!result.Success)
+            throw new InvalidOperationException(string.Join(Environment.NewLine,
+                result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString())));
+        var context = new ActionLoadContext();
+        try
+        {
+            pe.Position = pdb.Position = 0;
+            var assembly = context.LoadFromStream(pe, pdb);
+            var matches = assembly.GetTypes().Where(t => t.Name == name && t.IsPublic && !t.IsAbstract &&
+                !t.ContainsGenericParameters && typeof(IWinOpsAction).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) != null).ToArray();
+            if (matches.Length != 1)
+                throw new InvalidOperationException($"{path}: expected exactly one public nonabstract class '{name}' implementing IWinOpsAction with a public parameterless constructor.");
+            return new CompiledAction(context, matches[0], Fingerprint(source));
+        }
+        catch { context.Unload(); throw; }
+    }
+
+    private sealed class ActionLoadContext() : AssemblyLoadContext(isCollectible: true)
+    {
+        protected override Assembly? Load(AssemblyName name)
+            => name.Name == typeof(IWinOpsAction).Assembly.GetName().Name ? typeof(IWinOpsAction).Assembly : null;
+    }
+}
+
+/// <summary>A prepared reload owns new assemblies until it is committed; rejected reloads leave the active snapshot intact.</summary>
+public sealed class PreparedReload : IDisposable
+{
+    private readonly List<CompiledAction> _created = [];
+    public Dictionary<string, CompiledAction> Actions { get; } = new(StringComparer.Ordinal);
+    public IReadOnlyList<Binding> Bindings { get; private set; } = [];
+    public int ChangedCount => _created.Count;
+    private bool _committed;
+
+    public static PreparedReload Prepare(string directory, IReadOnlyDictionary<string, CompiledAction> current)
+    {
+        var result = new PreparedReload();
+        try
+        {
+            var errors = new List<string>();
+            try { result.Bindings = Configuration.Parse(File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8)); }
+            catch (Exception ex) { errors.Add(ex.Message); }
+            var files = Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs");
+            foreach (var file in files.Order(StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var name = Path.GetFileNameWithoutExtension(file);
+                    var source = File.ReadAllText(file, Encoding.UTF8);
+                    if (current.TryGetValue(name, out var old) && old.Fingerprint == ActionCompiler.Fingerprint(source))
+                        result.Actions.Add(name, old);
+                    else
+                    {
+                        var action = new ActionCompiler().Compile(file, source);
+                        result._created.Add(action);
+                        result.Actions.Add(name, action);
+                    }
+                }
+                catch (Exception ex) { errors.Add(ex.Message); }
+            }
+            foreach (var binding in result.Bindings)
+                if (!result.Actions.ContainsKey(binding.ActionName))
+                    errors.Add($"Action '{binding.ActionName}' for '{binding.Text}' is missing or invalid. Expected Actions\\{binding.ActionName}.cs (case-sensitive class name).");
+            if (errors.Count != 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
+            return result;
+        }
+        catch { result.Dispose(); throw; }
+    }
+
+    public void Commit(IReadOnlyDictionary<string, CompiledAction> previous)
+    {
+        _committed = true;
+        foreach (var (name, action) in previous)
+            if (!Actions.TryGetValue(name, out var next) || !ReferenceEquals(action, next)) action.Dispose();
+    }
+
+    public void Dispose()
+    {
+        if (!_committed) foreach (var action in _created) action.Dispose();
+    }
+}

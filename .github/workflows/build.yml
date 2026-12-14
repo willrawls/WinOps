@@ -1,0 +1,12 @@
+name: Build and test
+on: [push, pull_request]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - run: dotnet build src/WinOps/WinOps.csproj -c Release --locked-mode
+      - run: dotnet run --project tests/WinOps.Tests/WinOps.Tests.csproj -c Release
