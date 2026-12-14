@@ -9,4 +9,4 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: dotnet build src/WinOps/WinOps.csproj -c Release -p:RestoreLockedMode=true
-      - run: dotnet run --project tests/WinOps.Tests/WinOps.Tests.csproj -c Release
+      - run: dotnet run --project tests/WinOps.Tests/WinOps.Tests.csproj -c Release -- --ui
