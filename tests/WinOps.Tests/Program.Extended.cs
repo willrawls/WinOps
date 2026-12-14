@@ -297,7 +297,7 @@ internal static partial class Program
             var enabled = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Enabled");
             var newMenu = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "New");
             Equal(menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Text == "Open action documentation"), false);
-            Equal(menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Edit").DropDownItems.Count, 1);
+            Equal(menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Edit Action").DropDownItems.Count, 1);
             Equal(menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Edit Template").DropDownItems.Count, 3);
             Equal(string.Join('|', newMenu.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)), "Hotkey|Hotkey+Mouse|Watch Folder|Watch File");
             PostMessage(window.Handle, 0x312, 1, 0);

@@ -11,8 +11,8 @@ public sealed class TrayApplication : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _status = new("Starting…") { Enabled = false };
     private readonly ToolStripMenuItem _enabledItem = new("Enabled") { Checked = true };
-    private readonly ToolStripMenuItem _actionsMenu = new("Actions");
-    private readonly ToolStripMenuItem _editMenu = new("Edit");
+    private readonly ToolStripMenuItem _actionsMenu = new("Run Action");
+    private readonly ToolStripMenuItem _editMenu = new("Edit Action");
     private readonly ToolStripMenuItem _editTemplateMenu = new("Edit Template");
     private readonly ForegroundTracker _foreground = new();
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 650 };

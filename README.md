@@ -10,9 +10,9 @@ A .NET 11 Windows tray utility with configurable keyboard, mouse, folder, and fi
 4. The checked **Enabled** menu item means triggers can run. Click it to switch to unchecked **Stopped**. This releases keyboard hotkeys, blocks mouse/watch triggers, and discards pending watch events. An action already executing finishes. Click **Stopped** to enable again. This choice survives a restart.
 5. **Run at sign-in** controls the current user's Startup shortcut. It is enabled in the installed copy. No administrator rights are required.
 
-The **Actions** submenu lists every loaded action, including actions without a trigger. Hover to read its description and click to run it. An ellipsis means the action asks for a path; the dialog offers the appropriate file/folder browser and remembers the selected directory. Cancel runs nothing. Manual actions respect **Stopped**. Window actions target the application window used before opening the tray menu.
+The **Run Action** submenu lists every loaded action, including actions without a trigger. Hover to read its description and click to run it. An ellipsis means the action asks for a path; the dialog offers the appropriate file/folder browser and remembers the selected directory. Cancel runs nothing. Manual actions respect **Stopped**. Window actions target the application window used before opening the tray menu.
 
-The Actions submenu displays configured keyboard/mouse shortcuts in an aligned column to the right of each action name. All assigned shortcuts are shown; watch-only or unbound actions have no keyboard shortcut text. These are display labels, not additional shortcut registrations.
+The Run Action submenu displays configured keyboard/mouse shortcuts in an aligned column to the right of each action name. All assigned shortcuts are shown; watch-only or unbound actions have no keyboard shortcut text. These are display labels, not additional shortcut registrations.
 
 ## Included actions and default triggers
 
@@ -82,13 +82,112 @@ public sealed class MyWatch : IWatchAction
 }
 ```
 
-`IWatchAction` extends `IWinOpsAction`. Watch templates provide `WatchPath` and `WatchInterval`; FileSystem is also a compatible general-purpose watch template. Selected values replace these properties in the copied source without changing the template. Edit them later through **Edit → action** and save to reload the path/interval. These source properties are authoritative; older actions without watch settings still use paths from WinOps.config.
+`IWatchAction` extends `IWinOpsAction`. Watch templates provide `WatchPath` and `WatchInterval`; FileSystem is also a compatible general-purpose watch template. Selected values replace these properties in the copied source without changing the template. Edit them later through **Edit Action → action** and save to reload the path/interval. These source properties are authoritative; older actions without watch settings still use paths from WinOps.config.
 
 A positive interval checks for changes periodically and runs only when a change is detected. Polling compares existence, immediate child names/types, sizes, and modification times. Zero uses immediate filesystem events with 350 ms burst coalescing. Stopped watches discard pending changes and resume with a fresh baseline. Polling reports created/changed/deleted paths; renames appear as name/existence changes. Inputs still arrive in `context.FolderPath` or `context.FilePath`.
 
-**Edit** lists active action source files, including files needing a compilation fix. **Edit Template** lists templates. Both open code using the editor preference. Template edits affect future copies; action edits affect the running action after a successful reload. Open Action Documentation has been removed; `Actions.md` is still generated and can be opened directly.
+**Edit Action** lists active action source files, including files needing a compilation fix. **Edit Template** lists templates. Both open code using the editor preference. Template edits affect future copies; action edits affect the running action after a successful reload. Open Action Documentation has been removed; `Actions.md` is still generated and can be opened directly.
 
 ## Templates and action context
+
+### Programmer API reference
+
+The action interface is **`WinOps.IWinOpsAction`** (the name in the code is `IWinOpsAction`, rather than `IWinAppAction`). The following contracts are defined in [Contracts.cs](src/WinOps/Contracts.cs) and supplied by `WinOps.exe`; do not copy their definitions into an action. Add `using WinOps;` and implement the interface:
+
+```csharp
+public interface IWinOpsAction
+{
+    string Description { get; }
+    ActionCategory Category => ActionCategory.Common;
+    ActionInputKind Input => ActionInputKind.None;
+    void Execute(ActionContext context);
+}
+
+public interface IWatchAction : IWinOpsAction
+{
+    string WatchPath { get; }
+    TimeSpan WatchInterval { get; }
+}
+
+public enum ActionCategory { Window, Mouse, Keyboard, FileSystem, Common }
+public enum ActionInputKind { None, Folder, File, FolderOrFile }
+public enum TriggerKind { Hotkey, HotkeyMouse, WatchFolder, WatchFile }
+```
+
+`Description` supplies the Run Action tooltip and generated action documentation. `Category` describes the action; it does not restrict which APIs it may use. `Input` controls path prompts and watch compatibility. An `IWatchAction` additionally supplies the authoritative watched path and interval. Environment variables in `WatchPath` are expanded by the host. Use a whole-second interval from zero through 999:59:59; zero selects filesystem events and a positive value selects change polling. The path must exist when its watch binding loads.
+
+The host creates and passes this context for each invocation. It is a record, so its properties are initialized with `init` or a `with` expression; actions normally read the supplied values and call its services:
+
+```csharp
+public sealed record ActionContext(nint ForegroundWindow, Action<string> Log)
+{
+    public TriggerKind TriggerKind { get; init; } = TriggerKind.Hotkey;
+    public bool IsManual { get; init; }
+    public string DataDirectory { get; init; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        "Documents", "WinOps");
+    public string? FolderPath { get; init; }
+    public string? FilePath { get; init; }
+    public string? ChangedPath { get; init; }
+    public WatcherChangeTypes? ChangeType { get; init; }
+    public Action<string> Warning { get; init; } = _ => { };
+    public Action<string> Error { get; init; } = _ => { };
+    public Action<string> Notify { get; init; } = _ => { };
+    public Action<string> CopyText { get; init; } = _ =>
+        throw new InvalidOperationException("Clipboard service is unavailable in this action context.");
+}
+```
+
+The defaults above matter if you construct a context yourself. During normal execution, the host supplies warning/error logging, tray notifications, and a clipboard service. Use `IsManual` to identify a Run Action selection: manual contexts currently retain the default `TriggerKind.Hotkey`, so `TriggerKind` alone does not distinguish a menu run. `ForegroundWindow` can be zero or refer to a window that closed after capture; validate handles before calling native APIs. Window actions should use this captured handle rather than asking for the foreground window again after the tray or an input dialog has taken focus.
+
+`FolderPath` and `FilePath` are absolute paths supplied by watches **or** by input dialogs for manual/keyboard/mouse runs. `ChangedPath` identifies the event item, rather than necessarily the configured watch target. `ChangeType` and `ChangedPath` may be null, and watched files/folders may have disappeared before execution. For `FolderOrFile`, inspect which input property is populated. The browser's remembered directory does not change `DataDirectory`.
+
+### A complete action example
+
+Save the following as `Actions/DescribeSelectedFile.cs`, or create that action through New using a template, then replace its content. It can run from Run Action or a keyboard/mouse binding and requests a file through `Input`. A file watch can supply the same input without a dialog.
+
+```csharp
+using System;
+using System.IO;
+using WinOps;
+
+public sealed class DescribeSelectedFile : IWinOpsAction
+{
+    public string Description => "Copy the selected file's path and size.";
+    public ActionCategory Category => ActionCategory.FileSystem;
+    public ActionInputKind Input => ActionInputKind.File;
+
+    public void Execute(ActionContext context)
+    {
+        var path = context.FilePath
+            ?? throw new InvalidOperationException("A file path is required.");
+        if (!File.Exists(path))
+        {
+            context.Warning($"File no longer exists: {path}");
+            return;
+        }
+
+        var file = new FileInfo(path);
+        context.CopyText($"{file.FullName}{Environment.NewLine}{file.Length:N0} bytes");
+        context.Notify("File details copied.");
+    }
+}
+```
+
+### Execution, dependencies, and debugging
+
+- The public class name must match the `.cs` filename exactly, including case. It must be concrete, nongeneric, implement `IWinOpsAction`, and have a public parameterless constructor. A namespace is optional. Include your own imports; dynamically compiled sources do not inherit the host project's implicit usings.
+- A **new action instance is created for every execution**. The loader also constructs an instance to read metadata when source is compiled. Keep constructors and metadata getters quick and free of side effects. Instance fields do not preserve state between invocations; use explicit files under `context.DataDirectory` if persistent state is needed. Static state can disappear when an action reloads.
+- `Execute` is synchronous and runs on a thread-pool worker. WinOps permits one running action at a time and skips overlapping triggers with a warning. Keep work bounded. Do not use `async void Execute` or leave fire-and-forget tasks running: the host would consider the action finished, and later failures would escape its normal exception handling. There is currently no cancellation token or automatic execution timeout.
+- Ordinary exceptions escaping `Execute` are caught by the host, logged with the action name and stack trace, and reported through the tray. Catch errors yourself when you can recover; use `context.Warning` for a recoverable condition or `context.Error` for an explicit error. Both write to `WinOps.log`. `context.Notify` is user feedback, and `context.Log` is diagnostic trace output; neither adds routine success entries to that log.
+- Clipboard operations should use `context.CopyText`, which marshals to the host's UI/STA thread. An action worker has no WinForms message loop. Prefer the declarative `Input` prompt for path selection; an action needing its own interactive UI must manage an appropriate UI thread and message loop. UI Automation client work should likewise follow its threading requirements.
+- Sources compile independently against the host contract and the runtime's available framework assemblies. Include private helper classes/native declarations in the same file; a neighboring `.cs` is not automatically compiled into your action. Custom NuGet dependencies and a shared-source project are not supported. The bundled actions show window, keyboard, mouse, filesystem, and `DllImport` patterns.
+- Use absolute paths, `Path.Combine(context.DataDirectory, ...)` for persistent output, and explicit UTF-8 text I/O. Create required output directories. Keep generated reports outside watched folders to avoid triggering the action repeatedly. Relative paths depend on the process working directory; use `AppContext.BaseDirectory` when you specifically mean the WinOps installation folder.
+- Edit through Edit Action and save. Reload waits for 650 ms of quiet time, compiles changed sources, validates metadata/configuration, and updates menus and `Actions.md`. Compiler errors include filenames and line numbers in `WinOps.log`. A failed reload retains the previous working version; an already-running action finishes on its original version. Double-click the tray to retry a reload after correcting a problem. Edit Template changes only future action copies.
+
+Useful source references: [Contracts.cs](src/WinOps/Contracts.cs), [ActionCompiler.cs](src/WinOps/ActionCompiler.cs), [ActionRunner.cs](src/WinOps/ActionRunner.cs), [MoveToOtherMonitor.cs](Actions/MoveToOtherMonitor.cs), [FolderSnapshot.cs](Actions/FolderSnapshot.cs), and [FileFingerprint.cs](Actions/FileFingerprint.cs). These links refer to source files in the project checkout. Live actions need the runtime, but do not need a project file or an installed SDK.
+
+### Template examples
 
 Each template contains a public class implementing `IWinOpsAction`, a public parameterless constructor (implicit by default), and useful imports:
 
@@ -190,12 +289,12 @@ public void Execute(ActionContext context)
 | --- | --- |
 | `ForegroundWindow` | Window handle captured when the trigger is dispatched |
 | `TriggerKind` | Hotkey, HotkeyMouse, WatchFolder, or WatchFile |
-| `IsManual` | True when selected from the tray Actions menu |
+| `IsManual` | True when selected from the tray Run Action menu; manual TriggerKind defaults to Hotkey |
 | `DataDirectory` | Default Documents/WinOps data/report root |
-| `FolderPath` | Absolute selected folder path for Watch Folder; otherwise null |
-| `FilePath` | Absolute selected full file path for Watch File; otherwise null |
-| `ChangedPath` | Full path from the last coalesced filesystem event |
-| `ChangeType` | Created, Changed, Deleted, or Renamed; null for input triggers |
+| `FolderPath` | Absolute folder path from a folder watch or a manual/hotkey/mouse input prompt; otherwise null |
+| `FilePath` | Absolute full file path from a file watch or a manual/hotkey/mouse input prompt; otherwise null |
+| `ChangedPath` | Full path from the last coalesced filesystem event or polling change; may be null |
+| `ChangeType` | Created, Changed, Deleted, or Renamed; normally null for manual/keyboard/mouse runs; polling treats renames as name/existence changes |
 | `Log(message)` | Diagnostic trace output; never writes routine output to WinOps.log |
 | `Warning(message)` | Writes an explicit warning to WinOps.log |
 | `Error(message)` | Writes an explicit error to WinOps.log |
@@ -215,7 +314,7 @@ WatchFolder:%USERPROFILE%\Documents\WinOps=ReviewFolder
 WatchFile:%USERPROFILE%\Documents\WinOps\example.txt=ReviewFile
 ```
 
-Mouse combinations can include a held keyboard key, for example `HotkeyMouse:Ctrl+Alt+K+LeftClick=MouseAction`. This is a held combination, not a sequence. Mouse buttons are `LeftClick`, `RightClick`, `MiddleClick`, `XButton1`, and `XButton2`. The click also reaches the target application. Mouse combinations cannot be exclusively reserved, so conflicts with shortcuts in other programs cannot be detected.
+Mouse combinations can include a held keyboard key, for example `HotkeyMouse:Ctrl+Alt+K+LeftClick=MouseAction`. This is a held combination, not a sequence. Mouse buttons are `LeftClick`, `RightClick`, `MiddleClick`, `XButton1`, and `XButton2`. The click also reaches the target application. Mouse combinations cannot be exclusively reserved. WinOps checks its own mappings, the held keyboard shortcut, and exposed application shortcut properties; unexposed external mouse use remains unverified.
 
 Modifiers: `Ctrl`/`Control`, `Alt`, `Shift`, `Win`/`Windows`. Keyboard hotkeys require one or more modifiers and one key. Supported keys include letters, digits, `F1`–`F24` except Windows-reserved `F12`, `Numpad0`–`Numpad9`, `Equals`/`OemPlus`, `Minus`, `Space`, `Tab`, `Enter`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, arrows, `Comma`, `Period`, `Slash`, `Backslash`, `Semicolon`, `Quote`, `Backtick`, `LeftBracket`, and `RightBracket`.
 

@@ -133,7 +133,7 @@ internal static partial class Program
             var status = Path.Combine(root, "WinOps.status.json");
             PumpUntil(() => File.Exists(status));
             var tray = (NotifyIcon)typeof(TrayApplication).GetField("_tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!;
-            var actions = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Actions");
+            var actions = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run Action");
             var item = actions.DropDownItems.OfType<ToolStripMenuItem>().Single(i => (string?)i.Tag == "Existing");
             Equal(item.Tag, "Existing"); Equal(item.ToolTipText, "Test action Existing"); Contains(item.Text!, "…");
             Equal(item.ShortcutKeyDisplayString, "Ctrl+Alt+F24"); Equal(item.ShowShortcutKeys, true); Equal(item.ShortcutKeys, Keys.None);
