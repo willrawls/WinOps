@@ -1,0 +1,260 @@
+using System.Collections.Concurrent;
+using System.Drawing;
+using System.Text;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using WinOps;
+using Binding = WinOps.Binding;
+
+internal static partial class Program
+{
+    private static void ExtendedChecks(string[] args)
+    {
+        Check("All trigger kinds parse and round-trip", () =>
+        {
+            var text = "Ctrl+Alt+K=Good\nHotkeyMouse:Ctrl+Shift+K+LeftClick=Good\nWatchFolder:C:\\A=B=Good\nWatchFile:C:\\A=B\\file.txt=Good";
+            var parsed = Configuration.Parse(text);
+            Equal(parsed[0].Kind, TriggerKind.Hotkey); Equal(parsed[1].Kind, TriggerKind.HotkeyMouse);
+            Equal(parsed[2].Path, @"C:\A=B"); Equal(parsed[3].Path, @"C:\A=B\file.txt");
+            Equal(string.Join('\n', parsed.Select(b => b.ConfigLine)), text);
+            Contains(ActionDocumentation.Render(["Good"], parsed), "C:\\A=B\\file.txt");
+            Throws(() => Configuration.Parse("WatchFile:relative.txt=Good"), "absolute");
+            Throws(() => Configuration.Parse("HotkeyMouse:Ctrl+Banana=Good"));
+        });
+        Check("Mouse gesture matching requires exact modifiers and held key", () =>
+        {
+            var gesture = MouseGesture.Parse("Ctrl+Alt+K+LeftClick");
+            Equal(gesture.Matches(3, "LeftClick", key => key == 'K'), true);
+            Equal(gesture.Matches(7, "LeftClick", _ => true), false);
+            Equal(gesture.Matches(3, "RightClick", _ => true), false);
+            Equal(gesture.Matches(3, "LeftClick", _ => false), false);
+            Equal(MouseGesture.Parse("Ctrl+Alt+LeftClick").Matches(3, "LeftClick", _ => false), true);
+            Throws(() => Configuration.Parse("HotkeyMouse:Ctrl+Alt+LeftClick=Good\nHotkeyMouse:Alt+Control+leftclick=Bad"), "Duplicate");
+        });
+        Check("Editor preferences honor markdown handler and Notepad++", () =>
+        {
+            var path = @"C:\some folder\readme.md";
+            string? Find(string name) => name == "MarkText.exe" ? @"C:\MarkText.exe" : @"C:\notepad++.exe";
+            Equal(FileOpener.Resolve(path, false, Find, _ => true).UseShell, true);
+            Equal(FileOpener.Resolve(path, false, Find, _ => false).Program, @"C:\MarkText.exe");
+            Equal(FileOpener.Resolve(@"C:\file.cs", false, Find, _ => true).Program, @"C:\notepad++.exe");
+            Equal(FileOpener.Resolve(path, false, _ => null, _ => false).Program, "notepad.exe");
+            Equal(FileOpener.Resolve(@"C:\folder", true, Find, _ => false).UseShell, true);
+        });
+        Check("Stopped gate invalidates queued work across resume", () =>
+        {
+            var gate = new ExecutionGate(); var before = gate.Epoch;
+            Equal(gate.Allows(before), true); gate.SetEnabled(false); Equal(gate.Allows(before), false);
+            gate.SetEnabled(true); Equal(gate.Allows(before), false); Equal(gate.Allows(gate.Epoch), true);
+            using var action = new ActionCompiler().Compile("Gated.cs", Source("Gated", "throw new System.Exception(\"should not run\");"));
+            var errors = new List<string>();
+            var runner = new ActionRunner(new LogFile(Temp), errors.Add);
+            Equal(runner.RunAsync("Gated", action, new ActionContext(0, _ => { }), () => gate.Allows(before)).GetAwaiter().GetResult(), false);
+            Equal(errors.Count, 0);
+        });
+        Check("Enabled/stopped state persists", () =>
+        {
+            new RuntimeState(false).Save(Temp);
+            Equal(RuntimeState.Load(Temp, new LogFile(Temp)).Enabled, false);
+        });
+        Check("Dialog directory is created and a chosen directory persists", () =>
+        {
+            var root = Path.Combine(Temp, "preferences"); Directory.CreateDirectory(root);
+            var initial = Path.Combine(root, "initial");
+            var preferences = new DialogPreferences(root, defaultDirectory: initial);
+            Equal(preferences.CurrentDirectory(), initial); Equal(Directory.Exists(initial), true);
+            var selected = Path.Combine(root, "selected"); Directory.CreateDirectory(selected);
+            preferences.RememberDirectory(selected);
+            Equal(new DialogPreferences(root, defaultDirectory: initial).CurrentDirectory(), selected);
+            Throws(() => preferences.RememberDirectory(Path.Combine(root, "missing")));
+            Equal(preferences.CurrentDirectory(), selected);
+        });
+        Check("Folder and file watchers deliver paths and discard stopped events", TestWatches);
+        Check("New Action renames class and constructor and saves atomically", TestNewAction);
+        if (args.Contains("--ui"))
+        {
+            Check("New trigger dialogs render and create each trigger type", TestDialogs);
+            Check("Tray toggles, real host dispatch, quiet logging, and double click", TestTray);
+        }
+        if (args.Contains("--desktop")) Check("Native mouse hook receives a modifier plus mouse click", TestMouseHook);
+    }
+
+    private static void TestWatches()
+    {
+        var root = Path.Combine(Temp, "watches"); Directory.CreateDirectory(root);
+        var target = Path.Combine(root, "target.txt"); File.WriteAllText(target, "initial", Encoding.UTF8);
+        var folder = Configuration.Parse($"WatchFolder:{root}=Good").Single();
+        var file = Configuration.Parse($"WatchFile:{target}=Good").Single();
+        var received = new ConcurrentQueue<(Binding Binding, TriggerEvent Event)>();
+        var warnings = new ConcurrentQueue<string>();
+        var gate = new ExecutionGate();
+        using var sources = new TriggerSources([folder, file], Temp, (binding, e) => received.Enqueue((binding, e)), warnings.Enqueue, () => gate.Epoch);
+        sources.SetEnabled(true);
+        File.WriteAllText(target, "updated", Encoding.UTF8);
+        WaitUntil(() => received.Any(e => e.Binding.Kind == TriggerKind.WatchFolder) && received.Any(e => e.Binding.Kind == TriggerKind.WatchFile));
+        var events = received.ToArray();
+        Equal(events.First(e => e.Binding.Kind == TriggerKind.WatchFile).Binding.Path, target);
+        Equal(events.First(e => e.Binding.Kind == TriggerKind.WatchFile).Event.ChangedPath, target);
+        if (!events.All(e => e.Event.Epoch == gate.Epoch)) throw new Exception("Watch event did not retain its execution epoch.");
+        gate.SetEnabled(false); sources.SetEnabled(false);
+        while (received.TryDequeue(out _)) { }
+        File.WriteAllText(target, "stopped", Encoding.UTF8); Thread.Sleep(600);
+        Equal(received.Count, 0);
+        gate.SetEnabled(true); sources.SetEnabled(true); Thread.Sleep(500); Equal(received.Count, 0);
+        var replacement = Path.Combine(root, "replacement.tmp"); File.WriteAllText(replacement, "replacement", Encoding.UTF8);
+        File.Move(replacement, target, true);
+        WaitUntil(() => received.Any(e => e.Binding.Kind == TriggerKind.WatchFile));
+        Equal(warnings.Count, 0);
+    }
+
+    private static string Fixture(string name)
+    {
+        var root = Path.Combine(Temp, name);
+        Directory.CreateDirectory(Path.Combine(root, "Actions")); Directory.CreateDirectory(Path.Combine(root, "Templates"));
+        File.WriteAllText(Path.Combine(root, "Actions", "Existing.cs"), Source("Existing", ""), Encoding.UTF8);
+        File.WriteAllText(Path.Combine(root, "WinOps.config"), "# preserve comment\nCtrl+Alt+F24=Existing\n", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(root, "Templates", "Example.cs"), "using WinOps; public sealed class Example : IWinOpsAction { public Example() {} public void Execute(ActionContext c) {} }", Encoding.UTF8);
+        return root;
+    }
+
+    private static void TestNewAction()
+    {
+        var root = Fixture("creation");
+        var binding = Configuration.Parse("Ctrl+Shift+F24=Created").Single();
+        var path = NewTriggerService.Add(root, binding, "Created", Path.Combine(root, "Templates", "Example.cs"));
+        var source = File.ReadAllText(path!, Encoding.UTF8);
+        Contains(source, "class Created"); Contains(source, "public Created()");
+        Contains(File.ReadAllText(Path.Combine(root, "WinOps.config"), Encoding.UTF8), "# preserve comment");
+        using var valid = PreparedReload.Prepare(root, new Dictionary<string, CompiledAction>());
+        Equal(valid.Bindings.Count, 2);
+        var before = File.ReadAllText(Path.Combine(root, "WinOps.config"), Encoding.UTF8);
+        Throws(() => NewTriggerService.Add(root, Configuration.Parse("Ctrl+Alt+F24=Another").Single(), "Another", Path.Combine(root, "Templates", "Example.cs")), "Duplicate");
+        Equal(File.Exists(Path.Combine(root, "Actions", "Another.cs")), false);
+        Equal(File.ReadAllText(Path.Combine(root, "WinOps.config"), Encoding.UTF8), before);
+        File.WriteAllText(Path.Combine(root, "Templates", "Broken.cs"), "bad source", Encoding.UTF8);
+        Throws(() => NewTriggerService.Add(root, Configuration.Parse("Ctrl+Shift+F23=Broken").Single(), "Broken", Path.Combine(root, "Templates", "Broken.cs")));
+        Equal(File.Exists(Path.Combine(root, "Actions", "Broken.cs")), false);
+        Throws(() => NewTriggerService.Add(root, Configuration.Parse("Ctrl+Shift+F23=Rejected").Single(), "Rejected", Path.Combine(root, "Templates", "Example.cs"), _ => throw new Exception("conflict")), "conflict");
+        Equal(File.Exists(Path.Combine(root, "Actions", "Rejected.cs")), false);
+    }
+
+    private static void TestDialogs()
+    {
+        var output = Path.Combine(AppContext.BaseDirectory, "ui"); Directory.CreateDirectory(output);
+        foreach (var kind in Enum.GetValues<TriggerKind>())
+        {
+            var root = Fixture("dialog-" + kind);
+            var target = Path.Combine(root, "watched.txt"); File.WriteAllText(target, "test", Encoding.UTF8);
+            using var dialog = new NewTriggerDialog(root, kind, _ => { });
+            dialog.Show(); Application.DoEvents();
+            var combo = (ComboBox)dialog.Controls.Find("Action", true).Single(); combo.SelectedIndex = combo.Items.Count - 1;
+            ((TextBox)dialog.Controls.Find("NewActionName", true).Single()).Text = "Created";
+            ((ComboBox)dialog.Controls.Find("TemplatePath", true).Single()).Text = Path.Combine(root, "Templates", "Example.cs");
+            if (kind is TriggerKind.WatchFile or TriggerKind.WatchFolder)
+                ((TextBox)dialog.Controls.Find("WatchPath", true).Single()).Text = kind == TriggerKind.WatchFile ? target : root;
+            Application.DoEvents();
+            using var bitmap = new Bitmap(dialog.Width, dialog.Height); dialog.DrawToBitmap(bitmap, dialog.ClientRectangle with { Size = dialog.Size });
+            bitmap.Save(Path.Combine(output, kind + ".png"));
+            ((Button)dialog.Controls.Find("CreateTrigger", true).Single()).PerformClick();
+            Application.DoEvents();
+            Equal(dialog.DialogResult, DialogResult.OK);
+            Equal(File.Exists(Path.Combine(root, "Actions", "Created.cs")), true);
+            Equal(Configuration.Parse(File.ReadAllText(Path.Combine(root, "WinOps.config"), Encoding.UTF8)).Last().Kind, kind);
+            dialog.Close();
+        }
+    }
+
+    private static void WaitUntil(Func<bool> condition)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition()) { if (watch.Elapsed.TotalSeconds > 8) throw new Exception("Timed out waiting for watch events."); Thread.Sleep(30); }
+    }
+
+    private static void PumpUntil(Func<bool> condition)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition())
+        {
+            Application.DoEvents();
+            if (watch.Elapsed.TotalSeconds > 10) throw new Exception("Timed out waiting for the tray host.");
+            Thread.Sleep(10);
+        }
+    }
+
+    private static void TestTray()
+    {
+        var root = Fixture("tray");
+        var marker = Path.Combine(root, "witness.txt");
+        File.WriteAllText(Path.Combine(root, "Actions", "Existing.cs"), Source("Existing", $"System.IO.File.AppendAllText(@\"{marker}\", \"run\\n\");"), Encoding.UTF8);
+        var log = new LogFile(root); log.VerifyWritable(); log.Startup("test startup");
+        using var app = new TrayApplication(root, log);
+        var closed = false;
+        try
+        {
+            var statusPath = Path.Combine(root, "WinOps.status.json");
+            int Count() => File.Exists(statusPath) ? System.Text.Json.JsonDocument.Parse(File.ReadAllText(statusPath)).RootElement.GetProperty("ReloadCount").GetInt32() : 0;
+            PumpUntil(() => Count() > 0);
+            var icon = (NotifyIcon)typeof(TrayApplication).GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
+            var window = (HotkeyWindow)typeof(TrayApplication).GetField("_hotkeys", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
+            var menu = icon.ContextMenuStrip!;
+            var enabled = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Enabled");
+            var newMenu = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "New");
+            Equal(string.Join('|', newMenu.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)), "Hotkey|Hotkey+Mouse|Watch Folder|Watch File");
+            PostMessage(window.Handle, 0x312, 1, 0);
+            PumpUntil(() => File.Exists(marker));
+            var before = File.ReadAllText(marker);
+            Equal(File.ReadAllLines(log.Path).Length, 1); // Startup only; reload/action success is silent.
+            enabled.PerformClick(); Equal(enabled.Text, "Stopped"); Equal(enabled.Checked, false);
+            using (var probe = new HotkeyWindow()) probe.Apply(Configuration.Parse("Ctrl+Alt+F24=Existing"));
+            PostMessage(window.Handle, 0x312, 1, 0);
+            for (var i = 0; i < 10; i++) { Application.DoEvents(); Thread.Sleep(10); }
+            Equal(File.ReadAllText(marker), before);
+            enabled.PerformClick(); Equal(enabled.Text, "Enabled"); Equal(enabled.Checked, true);
+            var count = Count();
+            var click = typeof(NotifyIcon).GetMethod("OnMouseClick", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var doubleClick = typeof(NotifyIcon).GetMethod("OnMouseDoubleClick", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            click.Invoke(icon, [new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0)]);
+            doubleClick.Invoke(icon, [new MouseEventArgs(MouseButtons.Left, 2, 0, 0, 0)]);
+            click.Invoke(icon, [new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0)]);
+            PumpUntil(() => Count() > count);
+            Equal(File.ReadAllLines(log.Path).Length, 1);
+            PostMessage(window.Handle, 0x10, 0, 0);
+            PumpUntil(() => File.ReadAllText(log.Path).Contains("[SHUTDOWN]"));
+            closed = true;
+        }
+        finally { if (!closed) app.ExitThread(); }
+    }
+
+    private static void TestMouseHook()
+    {
+        using var form = new Form { Text = "WinOps mouse trigger verification", StartPosition = FormStartPosition.CenterScreen, Size = new Size(500, 240) };
+        form.Show(); form.Activate(); Application.DoEvents();
+        var original = Cursor.Position;
+        var received = false;
+        var warnings = new List<string>();
+        using var hook = new MouseHook((button, modifiers, _) => { if (button == "MiddleClick" && (modifiers & 3) == 3) received = true; }, warnings.Add);
+        var ctrlWasDown = (GetAsyncKeyState(0x11) & 0x8000) != 0;
+        var altWasDown = (GetAsyncKeyState(0x12) & 0x8000) != 0;
+        try
+        {
+            Cursor.Position = form.PointToScreen(new Point(100, 100));
+            if (!ctrlWasDown) keybd_event(0x11, 0, 0, 0);
+            if (!altWasDown) keybd_event(0x12, 0, 0, 0);
+            for (var i = 0; i < 5; i++) { Application.DoEvents(); Thread.Sleep(20); }
+            mouse_event(0x20, 0, 0, 0, 0); mouse_event(0x40, 0, 0, 0, 0);
+            PumpUntil(() => received);
+            Equal(warnings.Count, 0);
+        }
+        finally
+        {
+            if (!ctrlWasDown) keybd_event(0x11, 0, 2, 0);
+            if (!altWasDown) keybd_event(0x12, 0, 2, 0);
+            Cursor.Position = original; form.Close(); Application.DoEvents();
+        }
+    }
+
+    [DllImport("user32.dll")] private static extern bool PostMessage(nint window, uint message, nint wParam, nint lParam);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, nuint extra);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint x, uint y, uint data, nuint extra);
+}

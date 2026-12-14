@@ -1,108 +1,185 @@
 # WinOps
 
-A .NET 11 Windows tray utility for configurable global hotkeys and C# actions. Installed at `C:\Data\sync\WinOps`.
+A .NET 11 Windows tray utility with configurable keyboard, mouse, folder, and file triggers. Actions are individual C# files compiled at startup and reloaded when saved. Installed at `C:\Data\sync\WinOps`.
 
-## Use
+## Getting started
 
-Run `WinOps.exe`. The default binding moves the foreground window to the next monitor:
+1. Run `WinOps.exe`. WinOps appears in the notification area; Windows may put its icon behind the tray's **Show hidden icons** arrow.
+2. Press **Ctrl + Shift + Alt + =** to move the foreground window to the other monitor. With more than two monitors, the action cycles left-to-right, then top-to-bottom. One monitor is a no-op. Maximized windows remain maximized.
+3. **Single-click** the tray icon to edit `WinOps.config`. There is a short delay so WinOps can distinguish a double-click. **Double-click** to reload without opening an editor. **Right-click** for the menu.
+4. The checked **Enabled** menu item means triggers can run. Click it to switch to unchecked **Stopped**. This releases keyboard hotkeys, blocks mouse/watch triggers, and discards pending watch events. An action already executing finishes. Click **Stopped** to enable again. This choice survives a restart.
+5. **Run at sign-in** controls the current user's Startup shortcut. It is enabled in the installed copy. No administrator rights are required.
 
-```ini
-Ctrl+Shift+Alt+Equals=MoveToOtherMonitor
-```
+Text, configuration, and C# files open in Notepad++ when it can be found through Windows App Paths, PATH, or common installation folders; otherwise Notepad is used. Markdown opens with the registered `.md` handler. If there is no handler, WinOps tries MarkText, then the text-editor fallback. Folders open in Explorer.
 
-With two monitors this switches between them. With more monitors, it cycles left-to-right, then top-to-bottom. One monitor is a no-op. The action preserves maximized state, maps the normal window position into the destination working area, scales its size for the destination DPI, and clamps it to fit.
+## Create a trigger through the tray menu
 
-WinOps is installed to run at the current user's sign-in through a Startup shortcut. The tray's **Run at sign-in** item toggles this. No administrator privileges are required. Startup here means user sign-in, when the desktop exists.
+Right-click the tray icon, open **New**, and choose:
 
-The tray offers configuration, actions, log, manual reload, restart, and exit. Double-click the icon to open the log. A second instance is rejected.
+| Menu item | Information requested | What runs the action |
+| --- | --- | --- |
+| **Hotkey** | Modifier checkboxes, key, action | Pressing the selected combination |
+| **Hotkey+Mouse** | Modifiers, optional held key, mouse button, action | Clicking that button while the selected modifiers/key are held |
+| **Watch Folder** | Folder path and action | A child file/folder is created, changed, deleted, or renamed |
+| **Watch File** | Full file path and action | That file changes, is replaced, is deleted, or is recreated |
 
-`Actions.md` beside the executable documents the loaded actions and their current bindings. WinOps regenerates it after each successful reload. Its table includes hotkey, hotkey + mouse, folder-watch, and file-watch columns. This initial version implements keyboard hotkeys; the other trigger types are reserved for later work.
+Dialogs have wide, resizable path fields. Hover over a path to see it in a tooltip. The initial working folder is `%USERPROFILE%\Documents\WinOps`, created if needed. Choosing another directory in a browser, or successfully creating a watch with a typed path, remembers that directory for future dialogs and program runs. A custom template selected or typed for a keyboard/mouse action also remembers its containing directory. Built-in template choices alone do not change the working folder.
 
-## Configuration and live reload
+Choose an existing action from the dropdown, or select **New Action…**:
 
-`WinOps.config` contains one `Hotkey=ActionName` per line. Blank lines and lines beginning with `#` or `;` are ignored. Whitespace around tokens is ignored. Action names are case-sensitive and must match a public class and the `.cs` filename in `Actions`.
+1. Enter a C# class/file name such as `ReviewDownloads`, without `.cs`.
+2. Choose a bundled template in the editable template dropdown, type a full `.cs` template path, or use **Browse**. The defaults are Keyboard for Hotkey, Mouse for Hotkey+Mouse, and FileSystem for watches.
+3. Click **Create**. WinOps validates the trigger, checks new keyboard hotkeys for conflicts, renames the template's class and constructor, compiles it, creates `Actions\ReviewDownloads.cs`, and appends the binding to `WinOps.config`.
+4. The new action source opens in the editor. Implement its work and save. WinOps compiles and reloads the new version automatically.
 
-Supported modifiers: `Ctrl`/`Control`, `Alt`, `Shift`, `Win`/`Windows`. Specify one or more modifiers followed by exactly one key. Key names include letters, digits, `F1`–`F24` (except reserved `F12`), `Numpad0`–`Numpad9`, `Equals`/`OemPlus`, `Minus`, `Space`, `Tab`, `Enter`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, arrows, `Comma`, `Period`, `Slash`, `Backslash`, `Semicolon`, `Quote`, `Backtick`, `LeftBracket`, and `RightBracket`.
+Existing files are never overwritten by **New Action**. Compilation/validation failures leave the action and config files unchanged. You can cancel a dialog without creating anything.
 
-`Equals` identifies the main keyboard `=/+` virtual key (OEM_PLUS); it is not numpad Add. The default requires Ctrl, Shift, and Alt. A literal `=` is also accepted: `Ctrl+Shift+Alt+==MoveToOtherMonitor` (the last equals separates the action). Punctuation follows the Windows keyboard layout. Windows-reserved shortcuts may be unavailable; WinOps reports registration failures and Windows error codes. Duplicate normalized bindings are rejected.
+## Templates and action context
 
-Saving `WinOps.config` or a top-level `Actions\*.cs` file triggers a reload after 650 ms of quiet time. Create, delete, rename, and editor replace-on-save operations are handled. Only changed action sources are recompiled. New assemblies load into collectible contexts, so old versions can be reclaimed after active executions finish.
-
-Reloads are transactional: validation, compilation, contract checking, and registration of new hotkeys must all succeed before the active snapshot changes. On any error the previous working actions and bindings stay active. Startup errors leave the tray running with no active hotkeys; fixing and saving the files automatically retries. Compiler errors include source filenames and line/column numbers in `WinOps.log`. On startup an error dialog also appears; subsequent reload errors use tray notifications.
-
-All `.cs` files in `Actions` are validated, including unbound actions. Sources compile independently; shared helper source files and extra assembly dependencies are not supported in this initial version. Edit and test actions on the same machine running WinOps; a sync folder can propagate executable code changes between machines.
-
-## Add an action
-
-Copy one of the ready-to-compile files from `Templates` into `Actions`, rename the file and its public class, and add a binding:
-
-| Template | Example operation |
-| --- | --- |
-| `Templates/Mouse.cs` | Reads cursor coordinates |
-| `Templates/Keyboard.cs` | Reads Shift-key state |
-| `Templates/FileSystem.cs` | Lists files beside WinOps.exe |
-| `Templates/Common.cs` | Combines mouse, keyboard, and file-system reads |
-
-Every template includes common imports for Windows Forms/window and cursor types, native API calls, geometry, file I/O, collections, LINQ, text/JSON, diagnostics, and threading/tasks. `MoveToOtherMonitor.cs` starts with the Mouse template's imports. Templates are examples, not automatically registered actions, and editing a template does not reload actions derived from it.
-
-Create `Actions\Example.cs`:
+Each template contains a public class implementing `IWinOpsAction`, a public parameterless constructor (implicit by default), and useful imports:
 
 ```csharp
+using System;                     // Basic types
+using System.Collections.Generic;
+using System.ComponentModel;      // Win32Exception
+using System.Diagnostics;
+using System.Drawing;             // Point, Rectangle
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices; // DllImport, Marshal
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;       // Screen, Cursor, Keys
 using WinOps;
+```
 
-public sealed class Example : IWinOpsAction
+The following are abbreviated excerpts; the actual template files include their classes, imports, and any native declarations.
+
+**Mouse.cs** — reads cursor coordinates; assign `Cursor.Position` to move it:
+
+```csharp
+public void Execute(ActionContext context)
 {
-    public void Execute(ActionContext context)
-    {
-        // Captured at hotkey receipt, before the action is queued.
-        var window = context.ForegroundWindow;
-        context.Log($"Foreground window: 0x{window:X}");
-    }
+    var position = Cursor.Position;
+    context.Log($"Mouse: {position.X}, {position.Y}"); // Diagnostic trace only
 }
 ```
 
-Add a binding such as `Ctrl+Alt+E=Example`. A public parameterless constructor is required. Each invocation gets a new action instance. Sources need explicit `using` directives; project implicit usings do not apply to dynamically compiled files.
+**Keyboard.cs** — samples keyboard state without sending keystrokes:
 
-Actions run on a worker thread and should complete promptly. Only one action executes at a time; presses received while an action runs are skipped and logged. Thrown exceptions are logged, a tray notification is shown, and later hotkeys continue working. An action already executing finishes using its old version even if its source reloads. WinForms UI work inside custom actions must arrange its own UI thread.
+```csharp
+public void Execute(ActionContext context)
+{
+    var shiftDown = (GetAsyncKeyState((int)Keys.ShiftKey) & 0x8000) != 0;
+    context.Log($"Shift down: {shiftDown}");
+}
+// The template includes the user32 GetAsyncKeyState declaration.
+```
 
-These are trusted local C# programs, not sandboxed scripts. Process termination, stack overflow, native memory corruption, or a permanently blocked action cannot be contained with ordinary exception handling. A window owned by an elevated application may reject moves from normal WinOps. Never elevate just to load an untrusted action.
+**FileSystem.cs** — a file action receives a full path; a folder action receives its selected folder:
 
-## Logs
+```csharp
+public void Execute(ActionContext context)
+{
+    if (context.FilePath is string watchedFile)
+    {
+        if (File.Exists(watchedFile))
+            context.Log(File.ReadAllText(watchedFile, Encoding.UTF8));
+        return; // A delete event may mean the file no longer exists.
+    }
+    var folder = context.FolderPath ?? AppContext.BaseDirectory;
+    foreach (var file in Directory.EnumerateFiles(folder))
+        context.Log(Path.GetFileName(file));
+}
+```
 
-`WinOps.log` is written beside the executable with timestamps and full exception details. It rotates at 2 MiB, keeping three prior logs. That folder must be writable. Logs, binaries, and build outputs are excluded from Git.
+**Common.cs** — combines mouse, keyboard, and file-system reads:
 
-## Build, test, and publish
+```csharp
+public void Execute(ActionContext context)
+{
+    var position = Cursor.Position;
+    var shiftDown = (GetAsyncKeyState((int)Keys.ShiftKey) & 0x8000) != 0;
+    var folder = context.FolderPath
+        ?? (context.FilePath is string file ? Path.GetDirectoryName(file)! : AppContext.BaseDirectory);
+    var fileCount = Directory.EnumerateFiles(folder).Count();
+    context.Log($"Mouse: {position}; Shift: {shiftDown}; files: {fileCount}");
+}
+```
 
-Requires Windows and the .NET 11 SDK to build. Published output requires the .NET 11 Windows Desktop Runtime; Roslyn is included, so action reloads do not require the SDK.
+| Context property | Meaning |
+| --- | --- |
+| `ForegroundWindow` | Window handle captured when the trigger is dispatched |
+| `TriggerKind` | Hotkey, HotkeyMouse, WatchFolder, or WatchFile |
+| `FolderPath` | Absolute selected folder path for Watch Folder; otherwise null |
+| `FilePath` | Absolute selected full file path for Watch File; otherwise null |
+| `ChangedPath` | Full path from the last coalesced filesystem event |
+| `ChangeType` | Created, Changed, Deleted, or Renamed; null for input triggers |
+| `Log(message)` | Diagnostic trace output; never writes routine output to WinOps.log |
+| `Warning(message)` | Writes an explicit warning to WinOps.log |
+| `Error(message)` | Writes an explicit error to WinOps.log |
+
+Use `Encoding.UTF8` for text I/O. Templates are examples and are not active actions until copied into `Actions` and bound. Saving a template does not change actions already created from it. Sources compile independently, so each action includes its own helpers and explicit using statements. Extra dependency packages and shared source files are not supported in this version.
+
+## Configuration format
+
+One binding per line. Blank lines and lines starting with `#` or `;` are ignored. These examples show the four forms; watch targets must exist before the configuration can load:
+
+```ini
+Ctrl+Shift+Alt+Equals=MoveToOtherMonitor
+HotkeyMouse:Ctrl+Alt+MiddleClick=MouseAction
+WatchFolder:%USERPROFILE%\Documents\WinOps=ReviewFolder
+WatchFile:%USERPROFILE%\Documents\WinOps\example.txt=ReviewFile
+```
+
+Mouse combinations can include a held keyboard key, for example `HotkeyMouse:Ctrl+Alt+K+LeftClick=MouseAction`. This is a held combination, not a sequence. Mouse buttons are `LeftClick`, `RightClick`, `MiddleClick`, `XButton1`, and `XButton2`. The click also reaches the target application. Mouse combinations cannot be exclusively reserved, so conflicts with shortcuts in other programs cannot be detected.
+
+Modifiers: `Ctrl`/`Control`, `Alt`, `Shift`, `Win`/`Windows`. Keyboard hotkeys require one or more modifiers and one key. Supported keys include letters, digits, `F1`–`F24` except Windows-reserved `F12`, `Numpad0`–`Numpad9`, `Equals`/`OemPlus`, `Minus`, `Space`, `Tab`, `Enter`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, arrows, `Comma`, `Period`, `Slash`, `Backslash`, `Semicolon`, `Quote`, `Backtick`, `LeftBracket`, and `RightBracket`.
+
+`Equals` is the main keyboard `=/+` virtual key; punctuation follows the keyboard layout. A literal equals also works: `Ctrl+Shift+Alt+==MoveToOtherMonitor`. The last equals separates the action. Action names are case-sensitive and must match the class and `.cs` filename. Duplicate normalized triggers are rejected.
+
+## Reloading, watches, and errors
+
+Saving `WinOps.config` or a top-level `Actions\*.cs` file reloads after 650 ms of quiet time. Create/delete/rename and editor replacement saves are supported. Only changed source files are recompiled. A rejected reload retains the previous complete working configuration. Startup errors leave WinOps in the tray so saving a correction can repair it.
+
+Watches cover immediate children, without recursive subfolder monitoring. Filesystem bursts are coalesced for 350 ms per watch; an action receives the most recent event's path/type. A folder action should scan its folder when it needs to account for an entire burst. File watches include editor replace-on-save operations and subsequent recreation of a deleted file. If a watched folder or its parent becomes unavailable, WinOps logs a warning; restore the path and reload. Host-generated logs, state/status/preferences, and Actions.md are excluded from action watches to avoid self-trigger loops.
+
+Actions run on a worker thread, one at a time. A trigger arriving while another action runs is skipped with a warning. Action exceptions are logged, a notification appears, and later actions can still run. A source reload does not interrupt an action already running. WinForms UI work inside an action needs its own UI thread.
+
+`WinOps.log` contains **startup, shutdown, warnings, and errors only**. Successful reloads, normal executions, editor opens, and ordinary toggles are silent. Full exception and compiler details go in the log. It rotates at 2 MiB, keeping three prior logs. `WinOps.state.json`, `WinOps.dialogs.json`, and `WinOps.status.json` hold local toggle state, the remembered directory, and the current runtime status; these and logs are excluded from Git.
+
+`Actions.md` is regenerated after a successful reload and lists every available action with its hotkey, mouse combination, watched folder, or watched file. Use the tray's documentation commands to open this guide or that list.
+
+Actions are trusted local C# code, not sandboxed scripts. Ordinary exception handling cannot contain process termination, stack overflow, native corruption, or a permanently blocked action. The move action may be unable to move elevated applications. A synced action source folder propagates executable code changes between machines.
+
+## Build, test, and update
+
+Requires Windows and the .NET 11 SDK to build. The published x64 app requires the .NET 11 Windows Desktop Runtime. Roslyn is included; the SDK is not required for live action compilation.
 
 ```powershell
-dotnet build .\src\WinOps\WinOps.csproj -c Release
+dotnet build .\src\WinOps\WinOps.csproj -c Release -p:RestoreLockedMode=true
 dotnet run --project .\tests\WinOps.Tests\WinOps.Tests.csproj -c Release
-# Optional: moves only a dedicated test window on your desktop.
-dotnet run --project .\tests\WinOps.Tests\WinOps.Tests.csproj -c Release -- --desktop
-# Exit the running WinOps tray app first.
+# Optional local UI/input tests; use dedicated test windows.
+dotnet run --project .\tests\WinOps.Tests\WinOps.Tests.csproj -c Release -- --ui --desktop
+# Exit the tray app first; existing config/actions are preserved.
 .\Publish.ps1
-# Isolated published-host test: broken/fixed saves, atomic replacement, bindings,
-# documentation, and action exceptions. Run with the installed tray app exited.
 .\tests\Smoke.ps1
 ```
 
-Publishing preserves existing config/actions and copies the runtime files beside this README. The executable, config, and Actions directory must travel together. Deployment currently targets Windows x64.
-
-For command-line validation, use `Start-Process -Wait -PassThru` because WinOps is a GUI executable:
+For CLI checks use `Start-Process -Wait -PassThru` because WinOps is a GUI executable. Exit the running copy before checking hotkey availability:
 
 ```powershell
 $result = Start-Process .\WinOps.exe -ArgumentList '--validate' -Wait -PassThru
-$result.ExitCode # 0 = valid, 1 = error; see WinOps.log
-# Also verifies hotkey availability. Exit the running tray app first.
+$result.ExitCode # 0 = valid, 1 = error; failures go in WinOps.log
 Start-Process .\WinOps.exe -ArgumentList '--check-hotkeys' -Wait -PassThru
 Start-Process .\WinOps.exe -ArgumentList '--install-startup' -Wait
 Start-Process .\WinOps.exe -ArgumentList '--uninstall-startup' -Wait
 ```
 
-The test harness covers configuration validation, dynamic compilation and diagnostics, action exception isolation and serialization, reload rollback, DPI/window geometry, and actual Windows hotkey registration conflicts/rollback. `--desktop` additionally exercises normal and maximized movement using a disposable test window; results depend on the monitors connected to the session.
-
 ## Windows API references
 
 - [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey)
-- [WINDOWPLACEMENT and workspace coordinates](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-windowplacement) (the installed Windows SDK header defines the native Windows layout; `rcDevice` is Mac-only)
+- [Low-level mouse hooks](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelmouseproc)
+- [WINDOWPLACEMENT and workspace coordinates](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-windowplacement)

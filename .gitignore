@@ -23,3 +23,7 @@ TestResults/
 /zh-Hans/
 /zh-Hant/
 WinOps.log*
+WinOps.state.json*
+WinOps.status.json*
+WinOps.dialogs.json*
+WinOps.config.*.tmp

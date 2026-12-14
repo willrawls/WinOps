@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Text.Json;
 
 namespace WinOps;
 
@@ -10,26 +10,38 @@ public sealed class TrayApplication : ApplicationContext
     private readonly HotkeyWindow _hotkeys = new();
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _status = new("Starting…") { Enabled = false };
+    private readonly ToolStripMenuItem _enabledItem = new("Enabled") { Checked = true };
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 650 };
+    private readonly System.Windows.Forms.Timer _singleClick = new() { Interval = SystemInformation.DoubleClickTime + 50 };
     private readonly FileSystemWatcher _watcher;
     private readonly ActionRunner _runner;
+    private readonly ExecutionGate _execution = new();
     private Dictionary<string, CompiledAction> _actions = new(StringComparer.Ordinal);
-    private int _generation;
-    private bool _loading;
-    private bool _closing;
+    private IReadOnlyList<Binding> _bindings = [];
+    private TriggerSources? _sources;
+    private int _generation, _sourceVersion, _reloadCount;
+    private long _ignoreClickUntil;
+    private bool _loading, _closing;
     private bool _firstLoad = true;
+    private string? _lastError;
 
     public TrayApplication(string directory, LogFile log)
     {
-        _directory = directory;
-        _log = log;
+        _directory = directory; _log = log;
         _ = _dispatcher.Handle;
+        _execution.SetEnabled(RuntimeState.Load(directory, log).Enabled);
         _runner = new ActionRunner(log, message => Post(() => NotifyError(message)));
         var menu = new ContextMenuStrip();
-        menu.Items.Add(_status);
+        _enabledItem.Click += (_, _) => ToggleEnabled();
+        menu.Items.Add(_enabledItem); menu.Items.Add(_status);
+        var newMenu = new ToolStripMenuItem("New");
+        foreach (var kind in Enum.GetValues<TriggerKind>())
+            newMenu.DropDownItems.Add(NewTriggerDialog.DisplayName(kind), null, (_, _) => NewTrigger(kind));
+        menu.Items.Add(newMenu); menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Open configuration", null, (_, _) => Open(Path.Combine(directory, "WinOps.config")));
         menu.Items.Add("Open actions folder", null, (_, _) => Open(Path.Combine(directory, "Actions")));
         menu.Items.Add("Open log", null, (_, _) => Open(log.Path));
+        menu.Items.Add("Open documentation", null, (_, _) => Open(Path.Combine(directory, "README.md")));
         menu.Items.Add("Open action documentation", null, (_, _) => Open(Path.Combine(directory, "Actions.md")));
         menu.Items.Add("Reload now", null, (_, _) => RequestReload());
         menu.Items.Add("Restart", null, (_, _) =>
@@ -38,56 +50,100 @@ public sealed class TrayApplication : ApplicationContext
             Application.Restart();
         });
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Run at sign-in", null, (_, _) =>
+        var startupItem = new ToolStripMenuItem("Run at sign-in");
+        startupItem.Click += (_, _) =>
         {
-            try
-            {
-                if (File.Exists(StartupShortcut.ShortcutPath)) StartupShortcut.Uninstall(); else StartupShortcut.Install();
-                _log.Write($"Run at sign-in: {File.Exists(StartupShortcut.ShortcutPath)}.");
-            }
-            catch (Exception ex) { _log.Write("Startup shortcut failed.", ex); NotifyError(ex.Message); }
-        });
-        var startupItem = (ToolStripMenuItem)menu.Items[menu.Items.Count - 1];
+            try { if (File.Exists(StartupShortcut.ShortcutPath)) StartupShortcut.Uninstall(); else StartupShortcut.Install(); }
+            catch (Exception ex) { _log.Error("Startup shortcut failed.", ex); NotifyError(ex.Message); }
+        };
+        menu.Items.Add(startupItem);
         menu.Opening += (_, _) => startupItem.Checked = File.Exists(StartupShortcut.ShortcutPath);
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         _tray = new NotifyIcon { Text = "WinOps — starting", Icon = SystemIcons.Application, ContextMenuStrip = menu, Visible = true };
-        _tray.DoubleClick += (_, _) => Open(log.Path);
-        _hotkeys.Pressed += binding =>
+        _singleClick.Tick += (_, _) => { _singleClick.Stop(); Open(Path.Combine(directory, "WinOps.config")); };
+        _tray.MouseClick += (_, e) =>
         {
-            if (_actions.TryGetValue(binding.ActionName, out var action))
-                _ = _runner.RunAsync(binding.ActionName, action, HotkeyWindow.GetForegroundWindow());
+            if (e.Button != MouseButtons.Left || Environment.TickCount64 < _ignoreClickUntil) return;
+            _singleClick.Stop(); _singleClick.Start();
         };
+        _tray.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            _singleClick.Stop(); _ignoreClickUntil = Environment.TickCount64 + SystemInformation.DoubleClickTime;
+            RequestReload();
+        };
+        _hotkeys.Pressed += binding => Dispatch(binding, new(), _sourceVersion);
+        _hotkeys.CloseRequested += ExitThread;
         _debounce.Tick += async (_, _) => { _debounce.Stop(); await ReloadAsync(); };
         _watcher = new FileSystemWatcher(directory) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.DirectoryName };
-        _watcher.Changed += (_, e) => Changed(e.FullPath);
-        _watcher.Created += (_, e) => Changed(e.FullPath);
+        _watcher.Changed += (_, e) => Changed(e.FullPath); _watcher.Created += (_, e) => Changed(e.FullPath);
         _watcher.Deleted += (_, e) => Changed(e.FullPath);
         _watcher.Renamed += (_, e) => { Changed(e.OldFullPath); Changed(e.FullPath); };
-        _watcher.Error += (_, e) =>
-        {
-            log.Write("File watcher error; reconciling configuration/actions.", e.GetException());
-            Post(RequestReload);
-        };
+        _watcher.Error += (_, e) => { log.Error("Source/config watcher error; retrying reload.", e.GetException()); Post(RequestReload); };
         _watcher.EnableRaisingEvents = true;
+        UpdateStatus(); RequestReload();
+    }
+
+    private void Dispatch(Binding binding, TriggerEvent trigger, int version)
+    {
+        var epoch = trigger.Epoch ?? _execution.Epoch;
+        if (!_execution.Allows(epoch)) return;
+        var foreground = HotkeyWindow.GetForegroundWindow();
+        Post(() =>
+        {
+            if (version != _sourceVersion || !_execution.Allows(epoch) || !_actions.TryGetValue(binding.ActionName, out var action)) return;
+            var context = new ActionContext(foreground, message => System.Diagnostics.Trace.WriteLine(message))
+            {
+                TriggerKind = binding.Kind, FolderPath = binding.Kind == TriggerKind.WatchFolder ? binding.Path : null,
+                FilePath = binding.Kind == TriggerKind.WatchFile ? binding.Path : null,
+                ChangedPath = trigger.ChangedPath, ChangeType = trigger.ChangeType
+            };
+            _ = _runner.RunAsync(binding.ActionName, action, context, () => _execution.Allows(epoch));
+        });
+    }
+
+    private void ToggleEnabled()
+    {
+        try
+        {
+            if (_execution.Enabled)
+            {
+                _execution.SetEnabled(false); _sources?.SetEnabled(false); _hotkeys.Apply([]);
+            }
+            else
+            {
+                _hotkeys.Apply(_bindings.Where(b => b.Kind == TriggerKind.Hotkey).ToArray());
+                _execution.SetEnabled(true); _sources?.SetEnabled(true);
+            }
+            try { new RuntimeState(_execution.Enabled).Save(_directory); }
+            catch (Exception ex) { _log.Error("Enabled/stopped state could not be saved.", ex); NotifyError("The toggle took effect, but could not be saved for the next startup."); }
+            UpdateStatus(); WriteStatus();
+        }
+        catch (Exception ex) { _log.Error("Cannot enable WinOps.", ex); NotifyError(ex.Message); }
+    }
+
+    private void NewTrigger(TriggerKind kind)
+    {
+        using var dialog = new NewTriggerDialog(_directory, kind, future =>
+        {
+            using var probe = new HotkeyWindow();
+            var owned = _execution.Enabled ? _bindings.Where(b => b.Kind == TriggerKind.Hotkey).Select(b => b.Hotkey).ToHashSet() : [];
+            probe.Apply(future.Where(b => b.Kind == TriggerKind.Hotkey && !owned.Contains(b.Hotkey)).ToArray());
+            using var sources = new TriggerSources(future, _directory, (_, _) => { }, _log.Warning, () => _execution.Epoch);
+        }, ex => _log.Error("New trigger validation failed.", ex));
+        if (dialog.ShowDialog() != DialogResult.OK) return;
         RequestReload();
+        if (dialog.CreatedActionPath != null) Open(dialog.CreatedActionPath);
     }
 
     private void Changed(string path)
     {
         var relative = Path.GetRelativePath(_directory, path);
-        if (relative.Equals("WinOps.config", StringComparison.OrdinalIgnoreCase) ||
-            relative.Equals("Actions", StringComparison.OrdinalIgnoreCase) ||
-            (string.Equals(Path.GetDirectoryName(relative), "Actions", StringComparison.OrdinalIgnoreCase) &&
-             Path.GetExtension(relative).Equals(".cs", StringComparison.OrdinalIgnoreCase)))
+        if (relative.Equals("WinOps.config", StringComparison.OrdinalIgnoreCase) || relative.Equals("Actions", StringComparison.OrdinalIgnoreCase) ||
+            (string.Equals(Path.GetDirectoryName(relative), "Actions", StringComparison.OrdinalIgnoreCase) && Path.GetExtension(relative).Equals(".cs", StringComparison.OrdinalIgnoreCase)))
             Post(RequestReload);
     }
-
-    private void RequestReload()
-    {
-        _generation++;
-        _debounce.Stop();
-        _debounce.Start();
-    }
+    private void RequestReload() { _generation++; _debounce.Stop(); _debounce.Start(); }
 
     private async Task ReloadAsync()
     {
@@ -98,67 +154,76 @@ public sealed class TrayApplication : ApplicationContext
         {
             using var prepared = await Task.Run(() => PreparedReload.Prepare(_directory, _actions));
             if (_closing || generation != _generation) return;
-            _hotkeys.Apply(prepared.Bindings);
-            prepared.Commit(_actions);
-            _actions = prepared.Actions;
-            _status.Text = $"Running — {_hotkeys.Count} hotkey(s)";
-            _tray.Text = "WinOps — running";
-            _tray.Icon = SystemIcons.Application;
-            try { ActionDocumentation.Write(_directory, _actions.Keys, prepared.Bindings); }
-            catch (Exception ex) { _log.Write("Hotkeys are active, but Actions.md could not be updated.", ex); NotifyError("Hotkeys are active, but Actions.md could not be updated. See WinOps.log."); }
-            _log.Write($"Reload successful: {_hotkeys.Count} hotkey(s), {_actions.Count} action(s), {prepared.ChangedCount} compiled.");
+            var version = _sourceVersion + 1;
+            TriggerSources? sources = new(prepared.Bindings, _directory, (binding, trigger) => Dispatch(binding, trigger, version), _log.Warning, () => _execution.Epoch);
+            try
+            {
+                _hotkeys.Apply(_execution.Enabled ? prepared.Bindings.Where(b => b.Kind == TriggerKind.Hotkey).ToArray() : []);
+                prepared.Commit(_actions);
+                _sources?.Dispose();
+                _sources = sources; sources = null;
+                _actions = prepared.Actions; _bindings = prepared.Bindings; _sourceVersion = version;
+                _sources.SetEnabled(_execution.Enabled);
+            }
+            finally { sources?.Dispose(); }
+            _lastError = null; _reloadCount++;
+            UpdateStatus();
+            try { ActionDocumentation.Write(_directory, _actions.Keys, _bindings); }
+            catch (Exception ex) { _log.Error("Triggers are loaded, but Actions.md could not be updated.", ex); NotifyError("Actions.md could not be updated. See WinOps.log."); }
+            WriteStatus();
         }
         catch (Exception ex)
         {
             if (_closing || generation != _generation) return;
-            _log.Write("Configuration/action reload rejected; previous working configuration retained.", ex);
-            _status.Text = _hotkeys.Count == 0 ? "Error — no active hotkeys" : $"Reload failed — {_hotkeys.Count} previous hotkey(s) active";
-            _tray.Text = "WinOps — check log";
-            _tray.Icon = SystemIcons.Warning;
-            NotifyError("Configuration/action reload failed. Previous working hotkeys remain active. See WinOps.log for compiler errors and details.");
-            if (_firstLoad) MessageBox.Show(ex.Message + "\n\nFix the files and save; WinOps will retry automatically. Details are in WinOps.log.", "WinOps startup error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _lastError = ex.Message;
+            _log.Error("Configuration/action reload rejected; previous working configuration retained.", ex);
+            UpdateStatus(); WriteStatus();
+            NotifyError("Reload failed. Previous working configuration retained. See WinOps.log for details.");
+            if (_firstLoad) MessageBox.Show(ex.Message + "\n\nFix the files and save; WinOps retries automatically. See WinOps.log.", "WinOps startup error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
-            _loading = false;
-            _firstLoad = false;
+            _loading = false; _firstLoad = false;
             if (!_closing && generation != _generation) { _debounce.Stop(); _debounce.Start(); }
         }
     }
 
-    private void NotifyError(string message)
-        => _tray.ShowBalloonTip(8000, "WinOps", message, ToolTipIcon.Error);
-
-    private void Open(string path)
+    private void UpdateStatus()
+    {
+        _enabledItem.Checked = _execution.Enabled; _enabledItem.Text = _execution.Enabled ? "Enabled" : "Stopped";
+        _status.Text = $"{_bindings.Count} trigger(s)" + (_lastError == null ? "" : " — reload failed");
+        _tray.Text = !_execution.Enabled ? "WinOps — stopped" : _lastError == null ? "WinOps — enabled" : "WinOps — check log";
+        _tray.Icon = !_execution.Enabled ? SystemIcons.Hand : _lastError == null ? SystemIcons.Application : SystemIcons.Warning;
+    }
+    private void WriteStatus()
     {
         try
         {
-            if (File.Exists(path)) Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { path }, UseShellExecute = false });
-            else Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            var path = Path.Combine(_directory, "WinOps.status.json");
+            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { Enabled = _execution.Enabled, ReloadCount = _reloadCount, BindingCount = _bindings.Count, LastError = _lastError, ProcessId = Environment.ProcessId }), new System.Text.UTF8Encoding(false));
+            File.Move(path + ".tmp", path, true);
         }
-        catch (Exception ex) { _log.Write($"Cannot open '{path}'.", ex); NotifyError(ex.Message); }
+        catch (Exception ex) { _log.Warning($"Could not update runtime status: {ex.Message}"); }
     }
-
+    private void NotifyError(string message) => _tray.ShowBalloonTip(8000, "WinOps", message, ToolTipIcon.Error);
+    private void Open(string path)
+    {
+        try { FileOpener.Open(path); }
+        catch (Exception ex) { _log.Error($"Cannot open '{path}'.", ex); NotifyError(ex.Message); }
+    }
     private void Post(Action action)
     {
         if (_closing) return;
         try { _dispatcher.BeginInvoke((Action)(() => { if (!_closing) action(); })); }
-        catch (InvalidOperationException) { /* The dispatcher is shutting down. */ }
+        catch (InvalidOperationException) { }
     }
-
     protected override void ExitThreadCore()
     {
-        _closing = true;
-        _watcher.Dispose();
-        _debounce.Stop();
-        _debounce.Dispose();
-        _hotkeys.Dispose();
+        _closing = true; _execution.SetEnabled(false); _sources?.Dispose(); _watcher.Dispose();
+        _debounce.Stop(); _debounce.Dispose(); _singleClick.Stop(); _singleClick.Dispose(); _hotkeys.Dispose();
         foreach (var action in _actions.Values) action.Dispose();
-        _tray.Visible = false;
-        _tray.ContextMenuStrip?.Dispose();
-        _tray.Dispose();
-        _dispatcher.Dispose();
-        _log.Write("WinOps stopped.");
+        _tray.Visible = false; _tray.ContextMenuStrip?.Dispose(); _tray.Dispose(); _dispatcher.Dispose();
+        _log.Shutdown("WinOps stopped.");
         base.ExitThreadCore();
     }
 }

@@ -7,7 +7,16 @@ public sealed class LogFile(string directory)
     private readonly object _gate = new();
     public string Path { get; } = System.IO.Path.Combine(directory, "WinOps.log");
 
+    public void Startup(string message) => Append("STARTUP", message);
+    public void Shutdown(string message) => Append("SHUTDOWN", message);
+    public void Warning(string message) => Append("WARNING", message);
+    public void Error(string message, Exception? exception = null) => Append("ERROR", message, exception);
+
+    // Compatibility for existing integrations: unclassified messages are warnings.
     public void Write(string message, Exception? exception = null)
+        => Append(exception is null ? "WARNING" : "ERROR", message, exception);
+
+    private void Append(string category, string message, Exception? exception = null)
     {
         lock (_gate)
         {
@@ -19,7 +28,7 @@ public sealed class LogFile(string directory)
                         if (File.Exists($"{Path}.{i}")) File.Move($"{Path}.{i}", $"{Path}.{i + 1}", true);
                     File.Move(Path, $"{Path}.1", true);
                 }
-                File.AppendAllText(Path, $"{DateTimeOffset.Now:O} {message}{(exception is null ? "" : Environment.NewLine + exception)}{Environment.NewLine}", Encoding.UTF8);
+                File.AppendAllText(Path, $"{DateTimeOffset.Now:O} [{category}] {message}{(exception is null ? "" : Environment.NewLine + exception)}{Environment.NewLine}", Encoding.UTF8);
             }
             catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"WinOps log failed: {ex}"); }
         }

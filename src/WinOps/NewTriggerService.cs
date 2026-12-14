@@ -1,0 +1,83 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace WinOps;
+
+public static class NewTriggerService
+{
+    public static string? Add(string directory, Binding binding, string? newActionName, string? templatePath,
+        Action<IReadOnlyList<Binding>>? validateTriggers = null)
+    {
+        var configPath = Path.Combine(directory, "WinOps.config");
+        var before = File.ReadAllText(configPath, Encoding.UTF8);
+        var after = before.TrimEnd() + Environment.NewLine + binding.ConfigLine + Environment.NewLine;
+        var bindings = Configuration.Parse(after);
+        string? actionPath = null;
+        string? source = null;
+        if (newActionName != null)
+        {
+            if (!Regex.IsMatch(newActionName, @"^[A-Za-z_][A-Za-z0-9_]*$") || SyntaxFacts.GetKeywordKind(newActionName) != SyntaxKind.None)
+                throw new FormatException("Use a valid C# class name, for example BackupDocuments, without .cs.");
+            if (binding.ActionName != newActionName) throw new FormatException("The action name and binding must match.");
+            actionPath = Path.Combine(directory, "Actions", newActionName + ".cs");
+            if (File.Exists(actionPath)) throw new IOException($"Action '{newActionName}' already exists.");
+            if (templatePath == null || !Path.IsPathFullyQualified(templatePath)) throw new FormatException("Choose a template using its full .cs file path.");
+            source = RenameTemplate(File.ReadAllText(templatePath, Encoding.UTF8), newActionName);
+            using var compiled = new ActionCompiler().Compile(actionPath, source);
+        }
+        else if (!File.Exists(Path.Combine(directory, "Actions", binding.ActionName + ".cs")))
+            throw new FileNotFoundException($"Action '{binding.ActionName}' does not exist.");
+        // Validate existing sources as well, without changing the active host snapshot.
+        using (var current = PreparedReload.Prepare(directory, new Dictionary<string, CompiledAction>())) { }
+        foreach (var item in bindings)
+        {
+            if (item.Kind == TriggerKind.WatchFolder && !Directory.Exists(item.Path)) throw new DirectoryNotFoundException(item.Path);
+            if (item.Kind == TriggerKind.WatchFile && !File.Exists(item.Path)) throw new FileNotFoundException("Watched file does not exist.", item.Path);
+        }
+        validateTriggers?.Invoke(bindings);
+        var temporary = configPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var created = false;
+        try
+        {
+            if (source != null)
+            {
+                using var stream = new FileStream(actionPath!, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+                writer.Write(source);
+                created = true;
+            }
+            File.WriteAllText(temporary, after, new UTF8Encoding(false));
+            if (File.ReadAllText(configPath, Encoding.UTF8) != before)
+                throw new IOException("Configuration changed while the dialog was open. Review it and try again.");
+            File.Move(temporary, configPath, true);
+            return actionPath;
+        }
+        catch
+        {
+            if (created && File.Exists(actionPath) && File.ReadAllText(actionPath, Encoding.UTF8) == source) File.Delete(actionPath);
+            throw;
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    public static string RenameTemplate(string source, string actionName)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source);
+        var root = tree.GetRoot();
+        var classes = root.DescendantNodes().OfType<ClassDeclarationSyntax>().Where(c =>
+            c.Modifiers.Any(SyntaxKind.PublicKeyword) && c.BaseList?.Types.Any(t =>
+                t.Type.ToString() is "IWinOpsAction" or "WinOps.IWinOpsAction" or "global::WinOps.IWinOpsAction") == true).ToArray();
+        if (classes.Length != 1) throw new FormatException("The template must contain exactly one public class implementing IWinOpsAction.");
+        return new RenameClass(classes[0].Identifier.ValueText, actionName).Visit(root)!.ToFullString();
+    }
+
+    private sealed class RenameClass(string original, string replacement) : CSharpSyntaxRewriter
+    {
+        public override SyntaxToken VisitToken(SyntaxToken token)
+            => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == original
+                ? SyntaxFactory.Identifier(token.LeadingTrivia, replacement, token.TrailingTrivia) : base.VisitToken(token);
+    }
+}

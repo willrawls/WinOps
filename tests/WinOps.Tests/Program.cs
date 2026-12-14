@@ -4,7 +4,7 @@ using System.Text;
 using WinOps;
 using Binding = WinOps.Binding;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _passed;
     private static int _failed;
@@ -64,6 +64,7 @@ internal static class Program
             Check("Oversized/offscreen window is clamped", () =>
                 Equal(MoveToOtherMonitor.MapRectangle(new Rectangle(-500, -500, 4000, 3000), new Rectangle(0, 0, 1920, 1080), new Rectangle(1920, 0, 1280, 720), 1), new Rectangle(1920, 0, 1280, 720)));
             Check("Actual global hotkey conflict and rollback", TestRegistration);
+            ExtendedChecks(args);
             if (args.Contains("--desktop")) Check("Move real test window; preserve maximized state", TestDesktop);
         }
         finally
@@ -82,7 +83,7 @@ internal static class Program
         var log = new LogFile(Temp);
         var notifications = new List<string>();
         var runner = new ActionRunner(log, notifications.Add);
-        using var good = new ActionCompiler().Compile("Good.cs", Source("Good", "c.Log(\"worked\");"));
+        using var good = new ActionCompiler().Compile("Good.cs", Source("Good", "c.Log(\"worked\"); c.Warning(\"explicit warning\");"));
         using var bad = new ActionCompiler().Compile("Bad.cs", Source("Bad", "throw new System.InvalidOperationException(\"intentional test\");"));
         using var slow = new ActionCompiler().Compile("Slow.cs", Source("Slow", "System.Threading.Thread.Sleep(250);"));
         Equal(await runner.RunAsync("Bad", bad, 0), false);
@@ -92,7 +93,9 @@ internal static class Program
         Equal(await runner.RunAsync("Good", good, 0), false);
         Equal(await task, true);
         Contains(File.ReadAllText(log.Path, Encoding.UTF8), "intentional test");
-        Contains(File.ReadAllText(log.Path, Encoding.UTF8), "worked");
+        var text = File.ReadAllText(log.Path, Encoding.UTF8);
+        Contains(text, "explicit warning");
+        if (text.Contains("worked") || text.Contains("Executed '")) throw new Exception("Informational action output reached the log.");
     }
 
     private static void TestReload()

@@ -40,7 +40,39 @@ public readonly record struct Hotkey(uint Modifiers, uint VirtualKey)
     }
 }
 
-public sealed record Binding(Hotkey Hotkey, string Text, string ActionName);
+public enum TriggerKind { Hotkey, HotkeyMouse, WatchFolder, WatchFile }
+
+public sealed record MouseGesture(uint Modifiers, uint VirtualKey, string Button)
+{
+    public static readonly string[] Buttons = ["LeftClick", "RightClick", "MiddleClick", "XButton1", "XButton2"];
+    public static MouseGesture Parse(string text)
+    {
+        var split = text.LastIndexOf('+');
+        if (split < 1) throw new FormatException("A mouse trigger requires modifiers plus a mouse button.");
+        var button = Buttons.FirstOrDefault(b => b.Equals(text[(split + 1)..].Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? throw new FormatException("Expected LeftClick, RightClick, MiddleClick, XButton1, or XButton2.");
+        var core = text[..split];
+        var onlyModifiers = core.Split('+', StringSplitOptions.TrimEntries).All(p =>
+            new[] { "CTRL", "CONTROL", "ALT", "SHIFT", "WIN", "WINDOWS" }.Contains(p.ToUpperInvariant()));
+        var key = Hotkey.Parse(onlyModifiers ? core + "+F24" : core);
+        return new MouseGesture(key.Modifiers, onlyModifiers ? 0 : key.VirtualKey, button);
+    }
+
+    public bool Matches(uint modifiers, string button, Func<uint, bool> isDown)
+        => Modifiers == modifiers && Button == button && (VirtualKey == 0 || isDown(VirtualKey));
+}
+
+public sealed record Binding(Hotkey Hotkey, string Text, string ActionName)
+{
+    public TriggerKind Kind { get; init; }
+    public MouseGesture? Mouse { get; init; }
+    public string? Path { get; init; }
+    public string ConfigLine => (Kind switch
+    {
+        TriggerKind.HotkeyMouse => "HotkeyMouse:", TriggerKind.WatchFolder => "WatchFolder:",
+        TriggerKind.WatchFile => "WatchFile:", _ => ""
+    }) + Text + "=" + ActionName;
+}
 
 public static class Configuration
 {
@@ -48,7 +80,7 @@ public static class Configuration
     {
         var bindings = new List<Binding>();
         var errors = new List<string>();
-        var seen = new HashSet<Hotkey>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var lines = content.Replace("\r", "").Split('\n');
         for (var i = 0; i < lines.Length; i++)
         {
@@ -63,11 +95,36 @@ public static class Configuration
                 var action = line[(equals + 1)..].Trim();
                 if (!Regex.IsMatch(action, @"^[A-Za-z_][A-Za-z0-9_]*$"))
                     throw new FormatException($"Invalid action name '{action}'. Use a C# class/file name without .cs.");
-                var hotkey = Hotkey.Parse(keyText);
-                if (!seen.Add(hotkey)) throw new FormatException($"Duplicate hotkey '{keyText}'.");
-                bindings.Add(new Binding(hotkey, keyText, action));
+                Binding binding;
+                string identity;
+                if (keyText.StartsWith("HotkeyMouse:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var text = keyText[12..].Trim();
+                    var gesture = MouseGesture.Parse(text);
+                    binding = new Binding(default, text, action) { Kind = TriggerKind.HotkeyMouse, Mouse = gesture };
+                    identity = $"Mouse:{gesture.Modifiers}:{gesture.VirtualKey}:{gesture.Button}";
+                }
+                else if (keyText.StartsWith("WatchFolder:", StringComparison.OrdinalIgnoreCase) || keyText.StartsWith("WatchFile:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var folder = keyText.StartsWith("WatchFolder:", StringComparison.OrdinalIgnoreCase);
+                    var text = keyText[(folder ? 12 : 10)..].Trim().Trim('"');
+                    var expanded = Environment.ExpandEnvironmentVariables(text);
+                    if (!Path.IsPathFullyQualified(expanded)) throw new FormatException("Watch paths must be absolute paths.");
+                    var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(expanded));
+                    binding = new Binding(default, text, action) { Kind = folder ? TriggerKind.WatchFolder : TriggerKind.WatchFile, Path = path };
+                    identity = $"{binding.Kind}:{path}";
+                }
+                else
+                {
+                    var hotkey = Hotkey.Parse(keyText);
+                    binding = new Binding(hotkey, keyText, action);
+                    identity = $"Key:{hotkey.Modifiers}:{hotkey.VirtualKey}";
+                }
+                if (!seen.Add(identity)) throw new FormatException($"Duplicate hotkey or watch trigger '{keyText}'.");
+                bindings.Add(binding);
             }
-            catch (FormatException ex) { errors.Add($"WinOps.config({i + 1}): {ex.Message}"); }
+            catch (Exception ex) when (ex is FormatException or ArgumentException or NotSupportedException)
+            { errors.Add($"WinOps.config({i + 1}): {ex.Message}"); }
         }
         if (bindings.Count > 0xBFFF) errors.Add("Too many hotkey bindings.");
         if (errors.Count != 0) throw new FormatException(string.Join(Environment.NewLine, errors));

@@ -101,8 +101,14 @@ public sealed class PreparedReload : IDisposable
                 catch (Exception ex) { errors.Add(ex.Message); }
             }
             foreach (var binding in result.Bindings)
+            {
                 if (!result.Actions.ContainsKey(binding.ActionName))
                     errors.Add($"Action '{binding.ActionName}' for '{binding.Text}' is missing or invalid. Expected Actions\\{binding.ActionName}.cs (case-sensitive class name).");
+                if (binding.Kind == TriggerKind.WatchFolder && !Directory.Exists(binding.Path))
+                    errors.Add($"Watch folder does not exist: {binding.Path}");
+                if (binding.Kind == TriggerKind.WatchFile && !File.Exists(binding.Path))
+                    errors.Add($"Watch file does not exist: {binding.Path}");
+            }
             if (errors.Count != 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
             return result;
         }

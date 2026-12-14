@@ -6,21 +6,32 @@ public sealed class ActionRunner(LogFile log, Action<string> reportError)
     public bool IsBusy => Volatile.Read(ref _busy) != 0;
 
     public async Task<bool> RunAsync(string name, CompiledAction action, nint foregroundWindow)
+        => await RunAsync(name, action, new ActionContext(foregroundWindow, message => System.Diagnostics.Trace.WriteLine(message)));
+
+    public async Task<bool> RunAsync(string name, CompiledAction action, ActionContext context, Func<bool>? canExecute = null)
     {
+        if (canExecute != null && !canExecute()) return false;
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
         {
-            log.Write($"Skipped '{name}': another action is still running.");
+            log.Warning($"Skipped '{name}': another action is still running.");
             return false;
         }
         try
         {
-            await Task.Run(() => action.Execute(new ActionContext(foregroundWindow, message => log.Write($"[{name}] {message}"))));
-            log.Write($"Executed '{name}'.");
-            return true;
+            return await Task.Run(() =>
+            {
+                if (canExecute != null && !canExecute()) return false;
+                action.Execute(context with
+                {
+                    Warning = message => log.Warning($"[{name}] {message}"),
+                    Error = message => log.Error($"[{name}] {message}")
+                });
+                return true;
+            });
         }
         catch (Exception ex)
         {
-            log.Write($"Action '{name}' failed.", ex);
+            log.Error($"Action '{name}' failed.", ex);
             reportError($"Action '{name}' failed. See WinOps.log for details.");
             return false;
         }

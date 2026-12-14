@@ -8,6 +8,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
     private Dictionary<Hotkey, (int Id, Binding Binding)> _registered = [];
     private int _nextId = 1;
     public event Action<Binding>? Pressed;
+    public event Action? CloseRequested;
     public int Count => _registered.Count;
 
     public HotkeyWindow() => CreateHandle(new CreateParams { Caption = "WinOps.Hotkeys", Parent = new nint(-3) });
@@ -59,6 +60,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == 0x0010) { CloseRequested?.Invoke(); return; }
         if (m.Msg == 0x0312)
         {
             var id = m.WParam.ToInt32();

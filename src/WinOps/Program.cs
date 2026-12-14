@@ -16,14 +16,17 @@ internal static class Program
                 if (args.Length != 1) throw new ArgumentException("Use one of: --validate, --check-hotkeys, --install-startup, --uninstall-startup.");
                 switch (args[0])
                 {
-                    case "--install-startup": StartupShortcut.Install(); log.Write("Startup shortcut installed."); return 0;
-                    case "--uninstall-startup": StartupShortcut.Uninstall(); log.Write("Startup shortcut removed."); return 0;
+                    case "--install-startup": StartupShortcut.Install(); return 0;
+                    case "--uninstall-startup": StartupShortcut.Uninstall(); return 0;
                     case "--validate":
                     case "--check-hotkeys":
                         using (var prepared = PreparedReload.Prepare(directory, new Dictionary<string, CompiledAction>()))
                         {
-                            if (args[0] == "--check-hotkeys") { using var window = new HotkeyWindow(); window.Apply(prepared.Bindings); }
-                            log.Write($"Validation successful: {prepared.Bindings.Count} binding(s), {prepared.Actions.Count} action(s).");
+                            if (args[0] == "--check-hotkeys")
+                            {
+                                using var window = new HotkeyWindow(); window.Apply(prepared.Bindings.Where(b => b.Kind == TriggerKind.Hotkey).ToArray());
+                                using var sources = new TriggerSources(prepared.Bindings, directory, (_, _) => { }, log.Warning, () => 0);
+                            }
                         }
                         return 0;
                     default: throw new ArgumentException($"Unknown option '{args[0]}'.");
@@ -36,19 +39,19 @@ internal static class Program
             catch (AbandonedMutexException) { firstInstance = true; }
             if (!firstInstance)
             {
-                log.Write("Another WinOps instance is already running.");
+                log.Warning("Another WinOps instance is already running.");
                 MessageBox.Show("WinOps is already running. Use its tray icon to open the configuration or log.", "WinOps");
                 return 1;
             }
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (_, e) =>
             {
-                log.Write("Unexpected UI error.", e.Exception);
+                log.Error("Unexpected UI error.", e.Exception);
                 MessageBox.Show("WinOps encountered an error. See WinOps.log for details.", "WinOps", MessageBoxButtons.OK, MessageBoxIcon.Error);
             };
-            AppDomain.CurrentDomain.UnhandledException += (_, e) => log.Write("Fatal runtime error.", e.ExceptionObject as Exception);
-            TaskScheduler.UnobservedTaskException += (_, e) => { log.Write("Unobserved background error.", e.Exception); e.SetObserved(); };
-            log.Write("WinOps starting.");
+            AppDomain.CurrentDomain.UnhandledException += (_, e) => log.Error("Fatal runtime error.", e.ExceptionObject as Exception);
+            TaskScheduler.UnobservedTaskException += (_, e) => { log.Error("Unobserved background error.", e.Exception); e.SetObserved(); };
+            log.Startup("WinOps starting.");
             using var app = new TrayApplication(directory, log);
             Application.Run(app);
             mutex.ReleaseMutex();
@@ -56,7 +59,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            log.Write("WinOps failed.", ex);
+            log.Error("WinOps failed.", ex);
             if (args.Length == 0) MessageBox.Show(ex.Message, "WinOps error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }

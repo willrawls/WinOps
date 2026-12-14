@@ -18,8 +18,18 @@ public sealed class FileSystem : IWinOpsAction
 {
     public void Execute(ActionContext context)
     {
-        // File-system-only example: list files beside WinOps.exe, without changing them.
-        var directory = AppContext.BaseDirectory;
+        // Watch File supplies the selected full path, even for a deletion/recreation event.
+        if (context.FilePath is string watchedFile)
+        {
+            if (File.Exists(watchedFile))
+            {
+                var text = File.ReadAllText(watchedFile, Encoding.UTF8);
+                context.Log($"Read {text.Length} characters from {watchedFile}"); // Debug trace, not WinOps.log.
+            }
+            return;
+        }
+        // Watch Folder supplies its selected absolute path; keyboard/mouse triggers use the app folder.
+        var directory = context.FolderPath ?? AppContext.BaseDirectory;
         foreach (var file in Directory.EnumerateFiles(directory))
             context.Log(Path.GetFileName(file));
         // For text files, pass Encoding.UTF8 explicitly to File.ReadAllText/WriteAllText.

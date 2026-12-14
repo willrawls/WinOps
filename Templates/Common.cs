@@ -21,7 +21,8 @@ public sealed class Common : IWinOpsAction
         // Combined read-only examples: mouse, keyboard, and file system.
         var position = Cursor.Position;
         var shiftDown = (GetAsyncKeyState((int)Keys.ShiftKey) & 0x8000) != 0;
-        var fileCount = Directory.EnumerateFiles(AppContext.BaseDirectory).Count();
+        var directory = context.FolderPath ?? (context.FilePath is string path ? Path.GetDirectoryName(path)! : AppContext.BaseDirectory);
+        var fileCount = Directory.EnumerateFiles(directory).Count();
         context.Log($"Mouse: {position}; Shift: {shiftDown}; local files: {fileCount}; window: 0x{context.ForegroundWindow:X}");
     }
 
