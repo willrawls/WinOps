@@ -12,8 +12,9 @@ public sealed class CompiledAction : IDisposable
     private readonly AssemblyLoadContext _loadContext;
     private readonly Type _type;
     public string Fingerprint { get; }
-    internal CompiledAction(AssemblyLoadContext context, Type type, string fingerprint)
-        => (_loadContext, _type, Fingerprint) = (context, type, fingerprint);
+    public ActionMetadata Metadata { get; }
+    internal CompiledAction(AssemblyLoadContext context, Type type, string fingerprint, ActionMetadata metadata)
+        => (_loadContext, _type, Fingerprint, Metadata) = (context, type, fingerprint, metadata);
 
     public void Execute(ActionContext context)
         => ((IWinOpsAction)Activator.CreateInstance(_type)!).Execute(context);
@@ -53,7 +54,17 @@ public sealed class ActionCompiler
                 !t.ContainsGenericParameters && typeof(IWinOpsAction).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) != null).ToArray();
             if (matches.Length != 1)
                 throw new InvalidOperationException($"{path}: expected exactly one public nonabstract class '{name}' implementing IWinOpsAction with a public parameterless constructor.");
-            return new CompiledAction(context, matches[0], Fingerprint(source));
+            var type = matches[0];
+            var property = type.GetProperty(nameof(IWinOpsAction.Description));
+            if (property?.GetMethod?.IsPublic != true || property.SetMethod?.IsPublic == true)
+                throw new InvalidOperationException($"{path}: Description must be a public read-only string property (no public setter).");
+            var instance = (IWinOpsAction)Activator.CreateInstance(type)!;
+            if (string.IsNullOrWhiteSpace(instance.Description))
+                throw new InvalidOperationException($"{path}: Description must not be empty.");
+            if (!Enum.IsDefined(instance.Category) || !Enum.IsDefined(instance.Input))
+                throw new InvalidOperationException($"{path}: invalid action category or input kind.");
+            var metadata = new ActionMetadata(name, instance.Description.Trim(), instance.Category, instance.Input);
+            return new CompiledAction(context, type, Fingerprint(source), metadata);
         }
         catch { context.Unload(); throw; }
     }
@@ -104,6 +115,13 @@ public sealed class PreparedReload : IDisposable
             {
                 if (!result.Actions.ContainsKey(binding.ActionName))
                     errors.Add($"Action '{binding.ActionName}' for '{binding.Text}' is missing or invalid. Expected Actions\\{binding.ActionName}.cs (case-sensitive class name).");
+                else if (binding.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)
+                {
+                    var input = result.Actions[binding.ActionName].Metadata.Input;
+                    if ((binding.Kind == TriggerKind.WatchFolder && input == ActionInputKind.File) ||
+                        (binding.Kind == TriggerKind.WatchFile && input == ActionInputKind.Folder))
+                        errors.Add($"Action '{binding.ActionName}' requires {input} input, which does not match '{binding.Kind}'.");
+                }
                 if (binding.Kind == TriggerKind.WatchFolder && !Directory.Exists(binding.Path))
                     errors.Add($"Watch folder does not exist: {binding.Path}");
                 if (binding.Kind == TriggerKind.WatchFile && !File.Exists(binding.Path))

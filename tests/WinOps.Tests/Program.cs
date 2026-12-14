@@ -65,6 +65,7 @@ internal static partial class Program
                 Equal(MoveToOtherMonitor.MapRectangle(new Rectangle(-500, -500, 4000, 3000), new Rectangle(0, 0, 1920, 1080), new Rectangle(1920, 0, 1280, 720), 1), new Rectangle(1920, 0, 1280, 720)));
             Check("Actual global hotkey conflict and rollback", TestRegistration);
             ExtendedChecks(args);
+            ActionChecks(args);
             if (args.Contains("--desktop")) Check("Move real test window; preserve maximized state", TestDesktop);
         }
         finally
@@ -76,7 +77,7 @@ internal static partial class Program
         return _failed == 0 ? 0 : 1;
     }
 
-    private static string Source(string name, string body) => $"using WinOps; public sealed class {name} : IWinOpsAction {{ public void Execute(ActionContext c) {{ {body} }} }}";
+    private static string Source(string name, string body) => $"using WinOps; public sealed class {name} : IWinOpsAction {{ public string Description => \"Test action {name}\"; public void Execute(ActionContext c) {{ {body} }} }}";
 
     private static async Task TestRunner()
     {

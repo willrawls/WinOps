@@ -16,6 +16,8 @@ using WinOps;
 
 public sealed class Keyboard : IWinOpsAction
 {
+    public string Description => "Read the current Shift-key state. Replace this description with what your action does.";
+    public ActionCategory Category => ActionCategory.Keyboard;
     public void Execute(ActionContext context)
     {
         // Keyboard-only example: sample the current Shift state without sending keystrokes.

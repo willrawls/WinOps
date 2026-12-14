@@ -9,7 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/WinOps/WinOps.csproj" />
     <Compile Include="../../Actions/MoveToOtherMonitor.cs" Link="MoveToOtherMonitor.cs" />
-    <None Include="../../Actions/MoveToOtherMonitor.cs" Link="Actions/MoveToOtherMonitor.cs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../Actions/*.cs" Link="Actions/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../Templates/*.cs" Link="Templates/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

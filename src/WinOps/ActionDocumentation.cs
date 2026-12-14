@@ -5,9 +5,13 @@ namespace WinOps;
 public static class ActionDocumentation
 {
     public static string Render(IEnumerable<string> actions, IReadOnlyList<Binding> bindings)
+        => Render(actions.Select(name => new ActionMetadata(name, "", ActionCategory.Common, ActionInputKind.None)), bindings);
+
+    public static string Render(IEnumerable<ActionMetadata> actions, IReadOnlyList<Binding> bindings)
     {
         var text = new StringBuilder("# WinOps actions\n\n");
         text.Append("Generated from the last successfully loaded configuration and action files.\n\n");
+        text.Append("The tray's **Actions** submenu lists every loaded action, including unbound ones. Click an action to run it; actions requiring a path open a file/folder input dialog with Browse. Descriptions below come from each action's read-only `Description` property.\n\n");
         text.Append("WinOps runs in the system tray and optionally starts at sign-in. Right-click for **New → Hotkey**, **Hotkey+Mouse**, **Watch Folder**, or **Watch File**. ");
         text.Append("Choose an action or **New Action…** to name an action and select a template by full path or Browse. Single-click the tray to open configuration; double-click to reload. ");
         text.Append("The checked **Enabled** item toggles to **Stopped**, blocking new executions and discarding pending watch events. Existing executions finish. ");
@@ -17,20 +21,26 @@ public static class ActionDocumentation
         text.Append("The log contains only startup, shutdown, warnings, and errors. See [README.md](README.md) for the new-user guide and abbreviated examples of all four templates.\n\n");
         text.Append("| Action | Hotkey | Hotkey + mouse | Folder to watch | File to watch | Source |\n");
         text.Append("| --- | --- | --- | --- | --- | --- |\n");
-        var names = actions.Order(StringComparer.Ordinal).ToArray();
-        foreach (var name in names)
+        var metadata = actions.OrderBy(a => a.Name, StringComparer.Ordinal).ToArray();
+        foreach (var action in metadata)
         {
+            var name = action.Name;
             var items = bindings.Where(b => b.ActionName == name).ToArray();
-            string Column(TriggerKind kind) => string.Join(", ", items.Where(b => b.Kind == kind).Select(b => $"`{b.Path ?? b.Text}`")) is { Length: > 0 } value ? value : "—";
+            string Column(TriggerKind kind) => string.Join(", ", items.Where(b => b.Kind == kind).Select(b => $"`{b.Text}`")) is { Length: > 0 } value ? value : "—";
             text.Append($"| `{name}` | {(items.Length == 0 ? "Unbound" : Column(TriggerKind.Hotkey))} | {Column(TriggerKind.HotkeyMouse)} | {Column(TriggerKind.WatchFolder)} | {Column(TriggerKind.WatchFile)} | [Actions/{name}.cs](Actions/{name}.cs) |\n");
         }
-        if (names.Contains("MoveToOtherMonitor"))
-            text.Append("\n`MoveToOtherMonitor` moves the foreground window to the next monitor, preserving maximized state and fitting the normal bounds to its working area.\n");
+        foreach (var action in metadata)
+        {
+            text.Append($"\n## {action.Name}\n\n{action.Description}\n\nCategory: **{action.Category}**. Manual input: **{(action.Input == ActionInputKind.FolderOrFile ? "Folder or file" : action.Input.ToString())}**.\n");
+        }
         text.Append("\n`Equals` is the main keyboard `=/+` key; the default requires Ctrl, Shift, and Alt.\n");
         return text.ToString();
     }
 
     public static void Write(string directory, IEnumerable<string> actions, IReadOnlyList<Binding> bindings)
+        => Write(directory, actions.Select(name => new ActionMetadata(name, "", ActionCategory.Common, ActionInputKind.None)), bindings);
+
+    public static void Write(string directory, IEnumerable<ActionMetadata> actions, IReadOnlyList<Binding> bindings)
     {
         var path = Path.Combine(directory, "Actions.md");
         var content = Render(actions, bindings);

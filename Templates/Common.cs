@@ -16,6 +16,9 @@ using WinOps;
 
 public sealed class Common : IWinOpsAction
 {
+    public string Description => "Read cursor, keyboard, and selected folder/file information. Replace this description with what your action does.";
+    public ActionCategory Category => ActionCategory.Common;
+    public ActionInputKind Input => ActionInputKind.FolderOrFile;
     public void Execute(ActionContext context)
     {
         // Combined read-only examples: mouse, keyboard, and file system.

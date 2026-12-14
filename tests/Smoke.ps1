@@ -22,12 +22,13 @@ function Wait-Until([scriptblock]$Condition, [string]$Message) {
     throw "Timed out: $Message. Log: $(Read-SharedText $logPath)"
 }
 function Action-Source([string]$Version, [bool]$Throws = $false) {
-    if ($Throws) { return 'using WinOps; public sealed class MoveToOtherMonitor : IWinOpsAction { public void Execute(ActionContext c) { throw new System.Exception("smoke intentional exception"); } }' }
+    if ($Throws) { return 'using WinOps; public sealed class MoveToOtherMonitor : IWinOpsAction { public string Description => "Smoke action"; public void Execute(ActionContext c) { throw new System.Exception("smoke intentional exception"); } }' }
     return @"
 using System;
 using System.IO;
 using WinOps;
 public sealed class MoveToOtherMonitor : IWinOpsAction {
+    public string Description => "Smoke action $Version";
     public void Execute(ActionContext c) {
         c.Log("informational trace must not enter the log");
         var name = c.FolderPath != null ? "folder.marker" : c.FilePath != null ? "file.marker" : "smoke.marker";
@@ -53,6 +54,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'Actions') -Destination $testDirectory -Recurse
     $sourcePath = Join-Path $testDirectory 'Actions\MoveToOtherMonitor.cs'
     $configPath = Join-Path $testDirectory 'WinOps.config'
+    [IO.File]::WriteAllText($configPath, 'Ctrl+Shift+Alt+Equals=MoveToOtherMonitor')
     $logPath = Join-Path $testDirectory 'WinOps.log'
     $marker = Join-Path $testDirectory 'smoke.marker'
     [IO.File]::WriteAllText($sourcePath, (Action-Source 'v1'))
@@ -87,6 +89,7 @@ try {
     Wait-Until { (Status).ReloadCount -gt $count -and $null -eq (Status).LastError } 'fixed action reload'
     [void][WinOpsSmokeNative]::PostMessage($window, 0x312, [IntPtr]1, [IntPtr]::Zero)
     Wait-Until { (Read-SharedText $marker) -eq 'v2' } 'new action version'
+    if (-not (Read-SharedText (Join-Path $testDirectory 'Actions.md')).Contains('Smoke action v2')) { throw 'Reloaded Description did not reach the documentation.' }
     Write-Host 'PASS editor replacement save loads the new action'
 
     $folder = Join-Path $testDirectory 'FolderTarget'; $fileParent = Join-Path $testDirectory 'FileTarget'

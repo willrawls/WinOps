@@ -10,6 +10,25 @@ A .NET 11 Windows tray utility with configurable keyboard, mouse, folder, and fi
 4. The checked **Enabled** menu item means triggers can run. Click it to switch to unchecked **Stopped**. This releases keyboard hotkeys, blocks mouse/watch triggers, and discards pending watch events. An action already executing finishes. Click **Stopped** to enable again. This choice survives a restart.
 5. **Run at sign-in** controls the current user's Startup shortcut. It is enabled in the installed copy. No administrator rights are required.
 
+The **Actions** submenu lists every loaded action, including actions without a trigger. Hover to read its description and click to run it. An ellipsis means the action asks for a path; the dialog offers the appropriate file/folder browser and remembers the selected directory. Cancel runs nothing. Manual actions respect **Stopped**. Window actions target the application window used before opening the tray menu.
+
+## Included actions and default triggers
+
+Run `Initialize-Samples.ps1` once when using a fresh checkout; publishing also runs it. It creates `%USERPROFILE%\Documents\WinOps\Inbox`, `Reports`, and a sample `Notes.txt`, preserving existing notes. Reports live outside the watched inbox, so their creation does not trigger another snapshot.
+
+| Action | Category | Default trigger | Manual input |
+| --- | --- | --- | --- |
+| `MoveToOtherMonitor` | Window | Ctrl+Shift+Alt+Equals | None |
+| `ToggleAlwaysOnTop` | Window | Ctrl+Shift+Alt+T | None |
+| `CenterMouseOnWindow` | Mouse | Ctrl+Shift+Alt+M; Ctrl+Shift+Alt+MiddleClick | None |
+| `CopyTimestamp` | Keyboard | Ctrl+Shift+Alt+D | None; copies date/time and UTC offset |
+| `CopyWindowSummary` | Common | Ctrl+Shift+Alt+I | None; copies window/process/mouse details |
+| `OpenReportsFolder` | FileSystem | Ctrl+Shift+Alt+R | None |
+| `FolderSnapshot` | FileSystem | Ctrl+Shift+Alt+S; watches the sample Inbox | Folder |
+| `FileFingerprint` | FileSystem | Ctrl+Shift+Alt+H; watches the sample Notes.txt | File |
+
+Folder snapshots list immediate children, sizes, and UTC modification times. File fingerprints record SHA-256, size, and deletion/recreation. Both write JSON reports in `%USERPROFILE%\Documents\WinOps\Reports` and leave source files unchanged. Automatic watch updates are quiet; manual/hotkey runs notify you when a report is ready. Use `OpenReportsFolder` to review them. Current bindings and descriptions are generated into `Actions.md` from the loaded configuration and code.
+
 Text, configuration, and C# files open in Notepad++ when it can be found through Windows App Paths, PATH, or common installation folders; otherwise Notepad is used. Markdown opens with the registered `.md` handler. If there is no handler, WinOps tries MarkText, then the text-editor fallback. Folders open in Explorer.
 
 ## Create a trigger through the tray menu
@@ -39,6 +58,29 @@ Existing files are never overwritten by **New Action**. Compilation/validation f
 ## Templates and action context
 
 Each template contains a public class implementing `IWinOpsAction`, a public parameterless constructor (implicit by default), and useful imports:
+
+`Description` is required, must be nonempty, and has no public setter. The compiler and loader enforce the contract. `Category` and `Input` are optional interface members defaulting to `Common` and `None`; bundled templates show explicit choices. For example:
+
+```csharp
+public sealed class ReadSelectedFile : IWinOpsAction
+{
+    public string Description => "Read the selected UTF-8 text file.";
+    public ActionCategory Category => ActionCategory.FileSystem;
+    public ActionInputKind Input => ActionInputKind.File;
+
+    public void Execute(ActionContext context)
+    {
+        var text = File.ReadAllText(context.FilePath!, Encoding.UTF8);
+        context.Notify($"Read {text.Length} characters.");
+    }
+}
+```
+
+The known interface is defined in [Contracts.cs](src/WinOps/Contracts.cs). Input kinds are `None`, `Folder`, `File`, and `FolderOrFile`. Menu runs prompt for declared inputs; keyboard/mouse triggers prompt when no path was supplied. Watch triggers provide paths directly and never open input dialogs. Binding an action requiring a file to a folder watch (or the reverse) is rejected.
+
+Descriptions, category, and input are read after compilation and cached for documentation and menus. Keep constructors and metadata getters quick and free of side effects. Existing custom actions need to add `public string Description => "What this action does.";` before they can reload with this version.
+
+Common imports in every template:
 
 ```csharp
 using System;                     // Basic types
@@ -115,6 +157,8 @@ public void Execute(ActionContext context)
 | --- | --- |
 | `ForegroundWindow` | Window handle captured when the trigger is dispatched |
 | `TriggerKind` | Hotkey, HotkeyMouse, WatchFolder, or WatchFile |
+| `IsManual` | True when selected from the tray Actions menu |
+| `DataDirectory` | Default Documents/WinOps data/report root |
 | `FolderPath` | Absolute selected folder path for Watch Folder; otherwise null |
 | `FilePath` | Absolute selected full file path for Watch File; otherwise null |
 | `ChangedPath` | Full path from the last coalesced filesystem event |
@@ -122,6 +166,8 @@ public void Execute(ActionContext context)
 | `Log(message)` | Diagnostic trace output; never writes routine output to WinOps.log |
 | `Warning(message)` | Writes an explicit warning to WinOps.log |
 | `Error(message)` | Writes an explicit error to WinOps.log |
+| `Notify(message)` | Shows an informational tray notification without logging routine success |
+| `CopyText(text)` | Copies text through the host's UI/STA thread |
 
 Use `Encoding.UTF8` for text I/O. Templates are examples and are not active actions until copied into `Actions` and bound. Saving a template does not change actions already created from it. Sources compile independently, so each action includes its own helpers and explicit using statements. Extra dependency packages and shared source files are not supported in this version.
 

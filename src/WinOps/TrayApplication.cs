@@ -11,6 +11,8 @@ public sealed class TrayApplication : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _status = new("Starting…") { Enabled = false };
     private readonly ToolStripMenuItem _enabledItem = new("Enabled") { Checked = true };
+    private readonly ToolStripMenuItem _actionsMenu = new("Actions");
+    private readonly ForegroundTracker _foreground = new();
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 650 };
     private readonly System.Windows.Forms.Timer _singleClick = new() { Interval = SystemInformation.DoubleClickTime + 50 };
     private readonly FileSystemWatcher _watcher;
@@ -23,6 +25,7 @@ public sealed class TrayApplication : ApplicationContext
     private long _ignoreClickUntil;
     private bool _loading, _closing;
     private bool _firstLoad = true;
+    private bool _prompting;
     private string? _lastError;
 
     public TrayApplication(string directory, LogFile log)
@@ -31,9 +34,10 @@ public sealed class TrayApplication : ApplicationContext
         _ = _dispatcher.Handle;
         _execution.SetEnabled(RuntimeState.Load(directory, log).Enabled);
         _runner = new ActionRunner(log, message => Post(() => NotifyError(message)));
-        var menu = new ContextMenuStrip();
+        var menu = new ContextMenuStrip { ShowItemToolTips = true };
         _enabledItem.Click += (_, _) => ToggleEnabled();
         menu.Items.Add(_enabledItem); menu.Items.Add(_status);
+        menu.Items.Add(_actionsMenu);
         var newMenu = new ToolStripMenuItem("New");
         foreach (var kind in Enum.GetValues<TriggerKind>())
             newMenu.DropDownItems.Add(NewTriggerDialog.DisplayName(kind), null, (_, _) => NewTrigger(kind));
@@ -57,7 +61,7 @@ public sealed class TrayApplication : ApplicationContext
             catch (Exception ex) { _log.Error("Startup shortcut failed.", ex); NotifyError(ex.Message); }
         };
         menu.Items.Add(startupItem);
-        menu.Opening += (_, _) => startupItem.Checked = File.Exists(StartupShortcut.ShortcutPath);
+        menu.Opening += (_, _) => { _foreground.Capture(); startupItem.Checked = File.Exists(StartupShortcut.ShortcutPath); };
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         _tray = new NotifyIcon { Text = "WinOps — starting", Icon = AppIcons.Enabled, ContextMenuStrip = menu, Visible = true };
         _singleClick.Tick += (_, _) => { _singleClick.Stop(); Open(Path.Combine(directory, "WinOps.config")); };
@@ -98,8 +102,56 @@ public sealed class TrayApplication : ApplicationContext
                 FilePath = binding.Kind == TriggerKind.WatchFile ? binding.Path : null,
                 ChangedPath = trigger.ChangedPath, ChangeType = trigger.ChangeType
             };
-            _ = _runner.RunAsync(binding.ActionName, action, context, () => _execution.Allows(epoch));
+            RunAction(binding.ActionName, action, context, epoch, forcePrompt: false);
         });
+    }
+
+    private void RefreshActionsMenu()
+    {
+        while (_actionsMenu.DropDownItems.Count != 0)
+        {
+            var item = _actionsMenu.DropDownItems[0]; _actionsMenu.DropDownItems.RemoveAt(0); item.Dispose();
+        }
+        foreach (var (name, action) in _actions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            var item = new ToolStripMenuItem(name + (action.Metadata.Input == ActionInputKind.None ? "" : "…"))
+            { Tag = name, ToolTipText = action.Metadata.Description };
+            item.Click += (_, _) =>
+            {
+                var epoch = _execution.Epoch;
+                if (!_execution.Allows(epoch) || !_actions.TryGetValue(name, out var current)) return;
+                RunAction(name, current, new ActionContext(_foreground.Capture(), message => System.Diagnostics.Trace.WriteLine(message)) { IsManual = true }, epoch, forcePrompt: true);
+            };
+            _actionsMenu.DropDownItems.Add(item);
+        }
+        if (_actionsMenu.DropDownItems.Count == 0) _actionsMenu.DropDownItems.Add(new ToolStripMenuItem("No actions loaded") { Enabled = false });
+    }
+
+    private void RunAction(string name, CompiledAction action, ActionContext context, int epoch, bool forcePrompt)
+    {
+        if (!_execution.Allows(epoch)) return;
+        if (action.Metadata.Input != ActionInputKind.None && (forcePrompt || !ActionInputs.IsSatisfied(action.Metadata.Input, context)))
+        {
+            if (_prompting) { _log.Warning($"Skipped '{name}': another action input dialog is already open."); return; }
+            if (!forcePrompt && context.TriggerKind is TriggerKind.WatchFile or TriggerKind.WatchFolder)
+            { _log.Warning($"Skipped '{name}': the watch did not supply the required {action.Metadata.Input} input."); return; }
+            _prompting = true;
+            try
+            {
+                var initial = _bindings.FirstOrDefault(b => b.ActionName == name && b.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)?.Path;
+                using var input = new ActionInputDialog(_directory, action.Metadata, initial, ex => _log.Error("Could not remember action input directory.", ex));
+                if (input.ShowDialog() != DialogResult.OK || input.Result == null) return;
+                context = ActionInputs.Apply(context, input.Result);
+            }
+            finally { _prompting = false; }
+        }
+        if (!_execution.Allows(epoch)) return;
+        context = context with
+        {
+            Notify = message => Post(() => _tray.ShowBalloonTip(5000, name, message, ToolTipIcon.Info)),
+            CopyText = text => _dispatcher.Invoke((Action)(() => Clipboard.SetText(text)))
+        };
+        _ = _runner.RunAsync(name, action, context, () => _execution.Allows(epoch));
     }
 
     private void ToggleEnabled()
@@ -167,8 +219,9 @@ public sealed class TrayApplication : ApplicationContext
             }
             finally { sources?.Dispose(); }
             _lastError = null; _reloadCount++;
+            RefreshActionsMenu();
             UpdateStatus();
-            try { ActionDocumentation.Write(_directory, _actions.Keys, _bindings); }
+            try { ActionDocumentation.Write(_directory, _actions.Values.Select(a => a.Metadata), _bindings); }
             catch (Exception ex) { _log.Error("Triggers are loaded, but Actions.md could not be updated.", ex); NotifyError("Actions.md could not be updated. See WinOps.log."); }
             WriteStatus();
         }
@@ -191,6 +244,7 @@ public sealed class TrayApplication : ApplicationContext
     private void UpdateStatus()
     {
         _enabledItem.Checked = _execution.Enabled; _enabledItem.Text = _execution.Enabled ? "Enabled" : "Stopped";
+        _actionsMenu.Enabled = _execution.Enabled && _actions.Count != 0;
         _status.Text = $"{_bindings.Count} trigger(s)" + (_lastError == null ? "" : " — reload failed");
         _tray.Text = !_execution.Enabled ? "WinOps — stopped" : _lastError == null ? "WinOps — enabled" : "WinOps — check log";
         _tray.Icon = !_execution.Enabled ? AppIcons.Stopped : _lastError == null ? AppIcons.Enabled : AppIcons.Warning;
@@ -219,7 +273,7 @@ public sealed class TrayApplication : ApplicationContext
     }
     protected override void ExitThreadCore()
     {
-        _closing = true; _execution.SetEnabled(false); _sources?.Dispose(); _watcher.Dispose();
+        _closing = true; _execution.SetEnabled(false); _sources?.Dispose(); _watcher.Dispose(); _foreground.Dispose();
         _debounce.Stop(); _debounce.Dispose(); _singleClick.Stop(); _singleClick.Dispose(); _hotkeys.Dispose();
         foreach (var action in _actions.Values) action.Dispose();
         _tray.Visible = false; _tray.ContextMenuStrip?.Dispose(); _tray.Dispose(); _dispatcher.Dispose();

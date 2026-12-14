@@ -16,6 +16,8 @@ using WinOps;
 
 public sealed class MoveToOtherMonitor : IWinOpsAction
 {
+    public string Description => "Move the foreground window to the next monitor, preserving maximized state and fitting its restored size to the destination working area.";
+    public ActionCategory Category => ActionCategory.Window;
     public void Execute(ActionContext context)
     {
         var window = context.ForegroundWindow;

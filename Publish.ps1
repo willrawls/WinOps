@@ -23,3 +23,4 @@ foreach ($name in @('Templates', 'README.md', 'Actions.md')) {
     }
 }
 Write-Host "Published WinOps to $Destination"
+& (Join-Path $PSScriptRoot 'Initialize-Samples.ps1')

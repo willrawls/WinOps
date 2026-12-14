@@ -2,14 +2,69 @@
 
 Generated from the last successfully loaded configuration and action files.
 
+The tray's **Actions** submenu lists every loaded action, including unbound ones. Click an action to run it; actions requiring a path open a file/folder input dialog with Browse. Descriptions below come from each action's read-only `Description` property.
+
 WinOps runs in the system tray and optionally starts at sign-in. Right-click for **New → Hotkey**, **Hotkey+Mouse**, **Watch Folder**, or **Watch File**. Choose an action or **New Action…** to name an action and select a template by full path or Browse. Single-click the tray to open configuration; double-click to reload. The checked **Enabled** item toggles to **Stopped**, blocking new executions and discarding pending watch events. Existing executions finish. Save a top-level `Actions/*.cs` file to compile and reload it automatically. A failed reload keeps the previous working configuration active; see `WinOps.log` for details. Action exceptions are logged and later hotkeys remain usable. See [README.md](README.md) for configuration, templates, deployment, and limitations.
 
 Folder actions receive `context.FolderPath`; file actions receive `context.FilePath` (absolute paths). Both also receive `ChangedPath` and `ChangeType`. Watches cover immediate children and coalesce bursts. The log contains only startup, shutdown, warnings, and errors. See [README.md](README.md) for the new-user guide and abbreviated examples of all four templates.
 
 | Action | Hotkey | Hotkey + mouse | Folder to watch | File to watch | Source |
 | --- | --- | --- | --- | --- | --- |
+| `CenterMouseOnWindow` | `Ctrl+Shift+Alt+M` | `Ctrl+Shift+Alt+MiddleClick` | — | — | [Actions/CenterMouseOnWindow.cs](Actions/CenterMouseOnWindow.cs) |
+| `CopyTimestamp` | `Ctrl+Shift+Alt+D` | — | — | — | [Actions/CopyTimestamp.cs](Actions/CopyTimestamp.cs) |
+| `CopyWindowSummary` | `Ctrl+Shift+Alt+I` | — | — | — | [Actions/CopyWindowSummary.cs](Actions/CopyWindowSummary.cs) |
+| `FileFingerprint` | `Ctrl+Shift+Alt+H` | — | — | `%USERPROFILE%\Documents\WinOps\Notes.txt` | [Actions/FileFingerprint.cs](Actions/FileFingerprint.cs) |
+| `FolderSnapshot` | `Ctrl+Shift+Alt+S` | — | `%USERPROFILE%\Documents\WinOps\Inbox` | — | [Actions/FolderSnapshot.cs](Actions/FolderSnapshot.cs) |
 | `MoveToOtherMonitor` | `Ctrl+Shift+Alt+Equals` | — | — | — | [Actions/MoveToOtherMonitor.cs](Actions/MoveToOtherMonitor.cs) |
+| `OpenReportsFolder` | `Ctrl+Shift+Alt+R` | — | — | — | [Actions/OpenReportsFolder.cs](Actions/OpenReportsFolder.cs) |
+| `ToggleAlwaysOnTop` | `Ctrl+Shift+Alt+T` | — | — | — | [Actions/ToggleAlwaysOnTop.cs](Actions/ToggleAlwaysOnTop.cs) |
 
-`MoveToOtherMonitor` moves the foreground window to the next monitor, preserving maximized state and fitting the normal bounds to its working area.
+## CenterMouseOnWindow
+
+Move the mouse pointer to the visible center of the foreground window, keeping it inside the monitor's working area.
+
+Category: **Mouse**. Manual input: **None**.
+
+## CopyTimestamp
+
+Copy the current local date, time, and UTC offset to the clipboard, ready to paste into notes, code, or messages.
+
+Category: **Keyboard**. Manual input: **None**.
+
+## CopyWindowSummary
+
+Copy the foreground window's title, process, size, position, and current mouse coordinates to the clipboard for troubleshooting.
+
+Category: **Common**. Manual input: **None**.
+
+## FileFingerprint
+
+Create or refresh a JSON report containing a file's SHA-256 fingerprint and size. A watched file's deletion is recorded too. Reports are saved under Documents/WinOps/Reports; source files are unchanged.
+
+Category: **FileSystem**. Manual input: **File**.
+
+## FolderSnapshot
+
+Create or refresh a JSON inventory of a folder's immediate children, including file sizes and UTC modification times. Reports are saved under Documents/WinOps/Reports; source files are unchanged.
+
+Category: **FileSystem**. Manual input: **Folder**.
+
+## MoveToOtherMonitor
+
+Move the foreground window to the next monitor, preserving maximized state and fitting its restored size to the destination working area.
+
+Category: **Window**. Manual input: **None**.
+
+## OpenReportsFolder
+
+Open Documents/WinOps/Reports in Explorer to review folder snapshots and file fingerprints.
+
+Category: **FileSystem**. Manual input: **None**.
+
+## ToggleAlwaysOnTop
+
+Pin or unpin the foreground window above other windows without moving or resizing it.
+
+Category: **Window**. Manual input: **None**.
 
 `Equals` is the main keyboard `=/+` key; the default requires Ctrl, Shift, and Alt.

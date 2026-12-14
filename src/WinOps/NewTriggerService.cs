@@ -17,6 +17,7 @@ public static class NewTriggerService
         var bindings = Configuration.Parse(after);
         string? actionPath = null;
         string? source = null;
+        ActionMetadata? newMetadata = null;
         if (newActionName != null)
         {
             if (!Regex.IsMatch(newActionName, @"^[A-Za-z_][A-Za-z0-9_]*$") || SyntaxFacts.GetKeywordKind(newActionName) != SyntaxKind.None)
@@ -27,11 +28,21 @@ public static class NewTriggerService
             if (templatePath == null || !Path.IsPathFullyQualified(templatePath)) throw new FormatException("Choose a template using its full .cs file path.");
             source = RenameTemplate(File.ReadAllText(templatePath, Encoding.UTF8), newActionName);
             using var compiled = new ActionCompiler().Compile(actionPath, source);
+            newMetadata = compiled.Metadata;
         }
         else if (!File.Exists(Path.Combine(directory, "Actions", binding.ActionName + ".cs")))
             throw new FileNotFoundException($"Action '{binding.ActionName}' does not exist.");
         // Validate existing sources as well, without changing the active host snapshot.
-        using (var current = PreparedReload.Prepare(directory, new Dictionary<string, CompiledAction>())) { }
+        using (var current = PreparedReload.Prepare(directory, new Dictionary<string, CompiledAction>()))
+        {
+            foreach (var item in bindings)
+            {
+                var metadata = item.ActionName == newActionName ? newMetadata! : current.Actions[item.ActionName].Metadata;
+                if ((item.Kind == TriggerKind.WatchFolder && metadata.Input == ActionInputKind.File) ||
+                    (item.Kind == TriggerKind.WatchFile && metadata.Input == ActionInputKind.Folder))
+                    throw new FormatException($"Action '{item.ActionName}' requires {metadata.Input} input, which does not match {item.Kind}.");
+            }
+        }
         foreach (var item in bindings)
         {
             if (item.Kind == TriggerKind.WatchFolder && !Directory.Exists(item.Path)) throw new DirectoryNotFoundException(item.Path);

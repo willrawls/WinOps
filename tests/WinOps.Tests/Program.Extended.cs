@@ -131,7 +131,7 @@ internal static partial class Program
         Directory.CreateDirectory(Path.Combine(root, "Actions")); Directory.CreateDirectory(Path.Combine(root, "Templates"));
         File.WriteAllText(Path.Combine(root, "Actions", "Existing.cs"), Source("Existing", ""), Encoding.UTF8);
         File.WriteAllText(Path.Combine(root, "WinOps.config"), "# preserve comment\nCtrl+Alt+F24=Existing\n", Encoding.UTF8);
-        File.WriteAllText(Path.Combine(root, "Templates", "Example.cs"), "using WinOps; public sealed class Example : IWinOpsAction { public Example() {} public void Execute(ActionContext c) {} }", Encoding.UTF8);
+        File.WriteAllText(Path.Combine(root, "Templates", "Example.cs"), "using WinOps; public sealed class Example : IWinOpsAction { public string Description => \"Example action\"; public Example() {} public void Execute(ActionContext c) {} }", Encoding.UTF8);
         return root;
     }
 

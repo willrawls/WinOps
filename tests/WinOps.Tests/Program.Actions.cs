@@ -1,0 +1,176 @@
+using System.Drawing;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using WinOps;
+
+internal static partial class Program
+{
+    private static CompiledAction LoadAction(string name)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Actions", name + ".cs");
+        return new ActionCompiler().Compile(path, File.ReadAllText(path, Encoding.UTF8));
+    }
+    private static void ActionChecks(string[] args)
+    {
+        Check("Description is required, nonempty, read-only, and documented", () =>
+        {
+            Throws(() => new ActionCompiler().Compile("Missing.cs", "using WinOps; public class Missing : IWinOpsAction { public void Execute(ActionContext c) {} }"), "Description");
+            Throws(() => new ActionCompiler().Compile("Empty.cs", "using WinOps; public class Empty : IWinOpsAction { public string Description => \" \"; public void Execute(ActionContext c) {} }"), "must not be empty");
+            Throws(() => new ActionCompiler().Compile("Mutable.cs", "using WinOps; public class Mutable : IWinOpsAction { public string Description {get;set;} = \"mutable\"; public void Execute(ActionContext c) {} }"), "read-only");
+            using var action = LoadAction("CopyTimestamp");
+            Contains(ActionDocumentation.Render([action.Metadata], []), action.Metadata.Description);
+        });
+        Check("All shipped actions compile and cover every category", () =>
+        {
+            var categories = new HashSet<ActionCategory>();
+            var count = 0;
+            foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Actions"), "*.cs"))
+            {
+                using var action = new ActionCompiler().Compile(path, File.ReadAllText(path, Encoding.UTF8));
+                if (string.IsNullOrWhiteSpace(action.Metadata.Description)) throw new Exception("Missing description.");
+                categories.Add(action.Metadata.Category); count++;
+            }
+            Equal(count, 8);
+            foreach (var category in Enum.GetValues<ActionCategory>()) Equal(categories.Contains(category), true);
+        });
+        Check("Timestamp action uses the clipboard service", () =>
+        {
+            using var action = LoadAction("CopyTimestamp"); string? copied = null;
+            action.Execute(new ActionContext(0, _ => { }) { CopyText = text => copied = text });
+            if (!DateTimeOffset.TryParse(copied, out _)) throw new Exception("Timestamp is not a readable date/time with offset.");
+        });
+        Check("Folder snapshot and file fingerprint preserve source data", TestReports);
+        Check("Input metadata distinguishes folder, file, either, and no input", () =>
+        {
+            var context = new ActionContext(0, _ => { });
+            Equal(ActionInputs.IsSatisfied(ActionInputKind.None, context), true);
+            Equal(ActionInputs.IsSatisfied(ActionInputKind.File, context), false);
+            var folder = ActionInputs.Apply(context, new ActionPathInput(FolderPath: Temp));
+            Equal(ActionInputs.IsSatisfied(ActionInputKind.Folder, folder), true);
+            Equal(ActionInputs.IsSatisfied(ActionInputKind.File, folder), false);
+            Equal(ActionInputs.IsSatisfied(ActionInputKind.FolderOrFile, folder), true);
+            var file = ActionInputs.Apply(context, new ActionPathInput(FilePath: "deleted-but-still-watched.txt"));
+            Equal(ActionInputs.IsSatisfied(ActionInputKind.File, file), true);
+            Equal(ActionInputs.IsSatisfied(ActionInputKind.FolderOrFile, file), true);
+        });
+        Check("Mismatched watch/action input is rejected before saving", () =>
+        {
+            var root = Fixture("mismatched-input");
+            var source = Source("RequiresFile", "").Replace("public void Execute", "public ActionInputKind Input => ActionInputKind.File; public void Execute");
+            File.WriteAllText(Path.Combine(root, "Actions", "RequiresFile.cs"), source, Encoding.UTF8);
+            var before = File.ReadAllText(Path.Combine(root, "WinOps.config"), Encoding.UTF8);
+            var binding = Configuration.Parse($"WatchFolder:{root}=RequiresFile").Single();
+            Throws(() => NewTriggerService.Add(root, binding, null, null), "requires File");
+            Equal(File.ReadAllText(Path.Combine(root, "WinOps.config"), Encoding.UTF8), before);
+        });
+        if (args.Contains("--ui"))
+        {
+            Check("Manual input dialog accepts folder/file paths and remembers the folder", TestInputDialogs);
+            Check("Actions submenu prompts for input and executes with that full path", TestManualActionMenu);
+        }
+        if (args.Contains("--desktop")) Check("New window/mouse/common actions operate on a dedicated window", TestWindowActions);
+    }
+
+    private static void TestReports()
+    {
+        var root = Path.Combine(Temp, "sample-reports"); var inbox = Path.Combine(root, "Inbox");
+        Directory.CreateDirectory(Path.Combine(inbox, "child-folder"));
+        var file = Path.Combine(inbox, "sample.txt"); File.WriteAllText(file, "abc", new UTF8Encoding(false));
+        var context = new ActionContext(0, _ => { }) { DataDirectory = root, FolderPath = inbox, TriggerKind = TriggerKind.WatchFolder };
+        using var folderAction = LoadAction("FolderSnapshot"); folderAction.Execute(context);
+        var report = Directory.GetFiles(Path.Combine(root, "Reports"), "FolderSnapshot-*.json").Single();
+        using (var document = JsonDocument.Parse(File.ReadAllText(report, Encoding.UTF8)))
+        {
+            Equal(document.RootElement.GetProperty("FolderPath").GetString(), inbox);
+            Equal(document.RootElement.GetProperty("Entries").GetArrayLength(), 2);
+        }
+        using var fileAction = LoadAction("FileFingerprint");
+        var fileContext = context with { FolderPath = null, FilePath = file, TriggerKind = TriggerKind.WatchFile };
+        fileAction.Execute(fileContext);
+        var fingerprint = Directory.GetFiles(Path.Combine(root, "Reports"), "FileFingerprint-*.json").Single();
+        using (var document = JsonDocument.Parse(File.ReadAllText(fingerprint, Encoding.UTF8)))
+        {
+            Equal(document.RootElement.GetProperty("SHA256").GetString(), "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD");
+            Equal(document.RootElement.GetProperty("SizeBytes").GetInt64(), 3L);
+        }
+        Equal(File.ReadAllText(file, Encoding.UTF8), "abc");
+        File.Delete(file); fileAction.Execute(fileContext);
+        using var deleted = JsonDocument.Parse(File.ReadAllText(fingerprint, Encoding.UTF8));
+        Equal(deleted.RootElement.GetProperty("Exists").GetBoolean(), false);
+    }
+
+    private static void TestInputDialogs()
+    {
+        var root = Fixture("input-dialog"); var file = Path.Combine(root, "input.txt"); File.WriteAllText(file, "test", Encoding.UTF8);
+        var output = Path.Combine(AppContext.BaseDirectory, "ui"); Directory.CreateDirectory(output);
+        foreach (var kind in new[] { ActionInputKind.Folder, ActionInputKind.File, ActionInputKind.FolderOrFile })
+        {
+            var metadata = new ActionMetadata("Example", "Choose the input for this action.", ActionCategory.FileSystem, kind);
+            using var dialog = new ActionInputDialog(root, metadata, kind == ActionInputKind.Folder ? root : file);
+            dialog.Show(); Application.DoEvents();
+            using (var bitmap = new Bitmap(dialog.Width, dialog.Height))
+            { dialog.DrawToBitmap(bitmap, new Rectangle(Point.Empty, dialog.Size)); bitmap.Save(Path.Combine(output, "Input-" + kind + ".png")); }
+            ((Button)dialog.Controls.Find("RunAction", true).Single()).PerformClick(); Application.DoEvents();
+            Equal(dialog.DialogResult, DialogResult.OK);
+            if (kind == ActionInputKind.Folder) Equal(dialog.Result!.FolderPath, root); else Equal(dialog.Result!.FilePath, file);
+            Equal(new DialogPreferences(root).CurrentDirectory(), root);
+        }
+        using var cancelled = new ActionInputDialog(root, new("Example", "Test", ActionCategory.FileSystem, ActionInputKind.File));
+        cancelled.Show(); Application.DoEvents(); cancelled.DialogResult = DialogResult.Cancel; cancelled.Close();
+        Equal(cancelled.Result, null);
+    }
+
+    private static void TestManualActionMenu()
+    {
+        var root = Fixture("manual-menu"); var inputFile = Path.Combine(root, "selected.txt"); File.WriteAllText(inputFile, "test", Encoding.UTF8);
+        var witness = Path.Combine(root, "witness.txt");
+        var source = Source("Existing", $"System.IO.File.WriteAllText(@\"{witness}\", c.FilePath + \"|\" + c.IsManual);")
+            .Replace("public void Execute", "public ActionInputKind Input => ActionInputKind.File; public void Execute");
+        File.WriteAllText(Path.Combine(root, "Actions", "Existing.cs"), source, Encoding.UTF8);
+        var log = new LogFile(root); log.VerifyWritable();
+        using var app = new TrayApplication(root, log);
+        try
+        {
+            var status = Path.Combine(root, "WinOps.status.json");
+            PumpUntil(() => File.Exists(status));
+            var tray = (NotifyIcon)typeof(TrayApplication).GetField("_tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!;
+            var actions = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Actions");
+            var item = actions.DropDownItems.OfType<ToolStripMenuItem>().Single();
+            Equal(item.Tag, "Existing"); Equal(item.ToolTipText, "Test action Existing"); Contains(item.Text!, "…");
+            using var automate = new System.Windows.Forms.Timer { Interval = 100 };
+            automate.Tick += (_, _) =>
+            {
+                var dialog = Application.OpenForms.OfType<ActionInputDialog>().FirstOrDefault(); if (dialog == null) return;
+                automate.Stop(); ((TextBox)dialog.Controls.Find("InputPath", true).Single()).Text = inputFile;
+                ((Button)dialog.Controls.Find("RunAction", true).Single()).PerformClick();
+            };
+            automate.Start(); item.PerformClick();
+            PumpUntil(() => File.Exists(witness)); Equal(File.ReadAllText(witness, Encoding.UTF8), inputFile + "|True");
+            var enabled = tray.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Enabled");
+            enabled.PerformClick(); Equal(actions.Enabled, false);
+        }
+        finally { app.ExitThread(); }
+    }
+
+    private static void TestWindowActions()
+    {
+        using var form = new Form { Text = "WinOps sample action verification", StartPosition = FormStartPosition.CenterScreen, Size = new Size(500, 300) };
+        form.Show(); Application.DoEvents(); var original = Cursor.Position;
+        try
+        {
+            using var pinned = LoadAction("ToggleAlwaysOnTop");
+            var context = new ActionContext(form.Handle, _ => { });
+            pinned.Execute(context); Equal((ReadWindowStyle(form.Handle, -20) & 8) != 0, true);
+            pinned.Execute(context); Equal((ReadWindowStyle(form.Handle, -20) & 8) != 0, false);
+            using var center = LoadAction("CenterMouseOnWindow"); center.Execute(context);
+            var visible = Rectangle.Intersect(form.Bounds, Screen.FromHandle(form.Handle).WorkingArea);
+            Equal(Cursor.Position, new Point(visible.Left + visible.Width / 2, visible.Top + visible.Height / 2));
+            string? copied = null; using var summary = LoadAction("CopyWindowSummary"); summary.Execute(context with { CopyText = text => copied = text });
+            Contains(copied!, form.Text); Contains(copied!, "Bounds:"); Contains(copied!, "Mouse:");
+        }
+        finally { Cursor.Position = original; form.Close(); Application.DoEvents(); }
+    }
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int ReadWindowStyle(nint window, int index);
+}

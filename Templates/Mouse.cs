@@ -17,6 +17,8 @@ using WinOps;
 
 public sealed class Mouse : IWinOpsAction
 {
+    public string Description => "Read the mouse cursor's desktop coordinates. Replace this description with what your action does.";
+    public ActionCategory Category => ActionCategory.Mouse;
     public void Execute(ActionContext context)
     {
         // Mouse-only example: read the cursor's desktop coordinates.
