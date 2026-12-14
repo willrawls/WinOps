@@ -10,7 +10,6 @@ Folder actions receive `context.FolderPath`; file actions receive `context.FileP
 
 | Action | Hotkey | Hotkey + mouse | Folder to watch | File to watch | Source |
 | --- | --- | --- | --- | --- | --- |
-| `CenterMouseOnWindow` | `Ctrl+Shift+Alt+M` | `Ctrl+Shift+Alt+MiddleClick` | — | — | [Actions/CenterMouseOnWindow.cs](Actions/CenterMouseOnWindow.cs) |
 | `CopyTimestamp` | `Ctrl+Shift+Alt+D` | — | — | — | [Actions/CopyTimestamp.cs](Actions/CopyTimestamp.cs) |
 | `CopyWindowSummary` | `Ctrl+Shift+Alt+I` | — | — | — | [Actions/CopyWindowSummary.cs](Actions/CopyWindowSummary.cs) |
 | `FileFingerprint` | `Ctrl+Shift+Alt+H` | — | — | `%USERPROFILE%\Documents\WinOps\Notes.txt` | [Actions/FileFingerprint.cs](Actions/FileFingerprint.cs) |
@@ -18,12 +17,6 @@ Folder actions receive `context.FolderPath`; file actions receive `context.FileP
 | `MoveToOtherMonitor` | `Ctrl+Shift+Alt+Equals` | — | — | — | [Actions/MoveToOtherMonitor.cs](Actions/MoveToOtherMonitor.cs) |
 | `OpenReportsFolder` | `Ctrl+Shift+Alt+R` | — | — | — | [Actions/OpenReportsFolder.cs](Actions/OpenReportsFolder.cs) |
 | `ToggleAlwaysOnTop` | `Ctrl+Shift+Alt+T` | — | — | — | [Actions/ToggleAlwaysOnTop.cs](Actions/ToggleAlwaysOnTop.cs) |
-
-## CenterMouseOnWindow
-
-Move the mouse pointer to the visible center of the foreground window, keeping it inside the monitor's working area.
-
-Category: **Mouse**. Manual input: **None**.
 
 ## CopyTimestamp
 

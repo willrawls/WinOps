@@ -91,7 +91,7 @@ public sealed class PreparedReload : IDisposable
         try
         {
             var errors = new List<string>();
-            try { result.Bindings = Configuration.Parse(File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8)); }
+            try { result.Bindings = ActionFiles.ReadBindings(directory, File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8)); }
             catch (Exception ex) { errors.Add(ex.Message); }
             var files = Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs");
             foreach (var file in files.Order(StringComparer.OrdinalIgnoreCase))

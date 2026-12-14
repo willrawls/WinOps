@@ -80,9 +80,10 @@ public sealed class TrayApplication : ApplicationContext
         _hotkeys.CloseRequested += ExitThread;
         _debounce.Tick += async (_, _) => { _debounce.Stop(); await ReloadAsync(); };
         _watcher = new FileSystemWatcher(directory) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.DirectoryName };
-        _watcher.Changed += (_, e) => Changed(e.FullPath); _watcher.Created += (_, e) => Changed(e.FullPath);
-        _watcher.Deleted += (_, e) => Changed(e.FullPath);
-        _watcher.Renamed += (_, e) => { Changed(e.OldFullPath); Changed(e.FullPath); };
+        _watcher.Changed += (_, e) => Changed(e.FullPath);
+        _watcher.Created += (_, e) => Changed(e.FullPath, membershipChanged: true);
+        _watcher.Deleted += (_, e) => Changed(e.FullPath, membershipChanged: true);
+        _watcher.Renamed += (_, e) => { Changed(e.OldFullPath, membershipChanged: true); Changed(e.FullPath, membershipChanged: true); };
         _watcher.Error += (_, e) => { log.Error("Source/config watcher error; retrying reload.", e.GetException()); Post(RequestReload); };
         _watcher.EnableRaisingEvents = true;
         UpdateStatus(); RequestReload();
@@ -129,7 +130,7 @@ public sealed class TrayApplication : ApplicationContext
 
     private void RunAction(string name, CompiledAction action, ActionContext context, int epoch, bool forcePrompt)
     {
-        if (!_execution.Allows(epoch)) return;
+        if (!_execution.Allows(epoch) || !_actions.ContainsKey(name)) return;
         if (action.Metadata.Input != ActionInputKind.None && (forcePrompt || !ActionInputs.IsSatisfied(action.Metadata.Input, context)))
         {
             if (_prompting) { _log.Warning($"Skipped '{name}': another action input dialog is already open."); return; }
@@ -145,13 +146,13 @@ public sealed class TrayApplication : ApplicationContext
             }
             finally { _prompting = false; }
         }
-        if (!_execution.Allows(epoch)) return;
+        if (!_execution.Allows(epoch) || !_actions.ContainsKey(name)) return;
         context = context with
         {
             Notify = message => Post(() => _tray.ShowBalloonTip(5000, name, message, ToolTipIcon.Info)),
             CopyText = text => _dispatcher.Invoke((Action)(() => Clipboard.SetText(text)))
         };
-        _ = _runner.RunAsync(name, action, context, () => _execution.Allows(epoch));
+        _ = _runner.RunAsync(name, action, context, () => _execution.Allows(epoch) && Volatile.Read(ref _actions).ContainsKey(name));
     }
 
     private void ToggleEnabled()
@@ -188,9 +189,16 @@ public sealed class TrayApplication : ApplicationContext
         if (dialog.CreatedActionPath != null) Open(dialog.CreatedActionPath);
     }
 
-    private void Changed(string path)
+    private void Changed(string path, bool membershipChanged = false)
     {
         var relative = Path.GetRelativePath(_directory, path);
+        var disabled = Path.Combine("Actions", "Disabled");
+        if (relative.Equals(disabled, StringComparison.OrdinalIgnoreCase) || relative.StartsWith(disabled + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            // Membership changes can disable/restore configured names; source-content edits are ignored.
+            if (membershipChanged && (relative.Equals(disabled, StringComparison.OrdinalIgnoreCase) || Path.GetExtension(relative).Equals(".cs", StringComparison.OrdinalIgnoreCase))) Post(RequestReload);
+            return;
+        }
         if (relative.Equals("WinOps.config", StringComparison.OrdinalIgnoreCase) || relative.Equals("Actions", StringComparison.OrdinalIgnoreCase) ||
             (string.Equals(Path.GetDirectoryName(relative), "Actions", StringComparison.OrdinalIgnoreCase) && Path.GetExtension(relative).Equals(".cs", StringComparison.OrdinalIgnoreCase)))
             Post(RequestReload);
@@ -204,6 +212,7 @@ public sealed class TrayApplication : ApplicationContext
         var generation = _generation;
         try
         {
+            RemoveDisabledActions();
             using var prepared = await Task.Run(() => PreparedReload.Prepare(_directory, _actions));
             if (_closing || generation != _generation) return;
             var version = _sourceVersion + 1;
@@ -239,6 +248,23 @@ public sealed class TrayApplication : ApplicationContext
             _loading = false; _firstLoad = false;
             if (!_closing && generation != _generation) { _debounce.Stop(); _debounce.Start(); }
         }
+    }
+
+    private void RemoveDisabledActions()
+    {
+        var disabled = ActionFiles.DisabledNames(_directory);
+        var removed = _actions.Where(pair => disabled.Contains(pair.Key)).ToArray();
+        if (removed.Length == 0) return;
+        // Explicitly archiving an action takes effect even if another source fails compilation.
+        var bindings = _bindings.Where(binding => !disabled.Contains(binding.ActionName)).ToArray();
+        _hotkeys.Apply(_execution.Enabled ? bindings.Where(binding => binding.Kind == TriggerKind.Hotkey).ToArray() : []);
+        _sources?.ExcludeActions(disabled);
+        _bindings = bindings;
+        _actions = _actions.Where(pair => !disabled.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        foreach (var pair in removed) pair.Value.Dispose();
+        RefreshActionsMenu(); UpdateStatus(); WriteStatus();
+        try { ActionDocumentation.Write(_directory, _actions.Values.Select(action => action.Metadata), _bindings); }
+        catch (Exception ex) { _log.Error("Disabled actions were removed, but Actions.md could not be updated.", ex); }
     }
 
     private void UpdateStatus()

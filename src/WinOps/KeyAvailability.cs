@@ -8,7 +8,7 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
     {
         try
         {
-            var configured = Configuration.Parse(File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8));
+            var configured = ActionFiles.ReadBindings(directory, File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8));
             var mapped = configured.Concat(activeBindings ?? []).FirstOrDefault(binding => SameCombination(binding, candidate));
             if (mapped != null) return new(false, $"Already mapped to {mapped.ActionName}", mapped.ConfigLine);
             if (candidate.Kind == TriggerKind.Hotkey)

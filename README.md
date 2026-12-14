@@ -20,7 +20,7 @@ Run `Initialize-Samples.ps1` once when using a fresh checkout; publishing also r
 | --- | --- | --- | --- |
 | `MoveToOtherMonitor` | Window | Ctrl+Shift+Alt+Equals | None |
 | `ToggleAlwaysOnTop` | Window | Ctrl+Shift+Alt+T | None |
-| `CenterMouseOnWindow` | Mouse | Ctrl+Shift+Alt+M; Ctrl+Shift+Alt+MiddleClick | None |
+| `CenterMouseOnWindow` (currently disabled) | Mouse | Ctrl+Shift+Alt+M; Ctrl+Shift+Alt+MiddleClick (inactive) | None |
 | `CopyTimestamp` | Keyboard | Ctrl+Shift+Alt+D | None; copies date/time and UTC offset |
 | `CopyWindowSummary` | Common | Ctrl+Shift+Alt+I | None; copies window/process/mouse details |
 | `OpenReportsFolder` | FileSystem | Ctrl+Shift+Alt+R | None |
@@ -189,6 +189,12 @@ Modifiers: `Ctrl`/`Control`, `Alt`, `Shift`, `Win`/`Windows`. Keyboard hotkeys r
 `Equals` is the main keyboard `=/+` virtual key; punctuation follows the keyboard layout. A literal equals also works: `Ctrl+Shift+Alt+==MoveToOtherMonitor`. The last equals separates the action. Action names are case-sensitive and must match the class and `.cs` filename. Duplicate normalized triggers are rejected.
 
 ## Reloading, watches, and errors
+
+`Actions\Disabled` is an archive: all files there, including nested files, are excluded from action compilation, menus, documentation, and execution. Bindings for archived `.cs` filenames stay in `WinOps.config` but are inactive and do not reserve keys or create watches. Even invalid C# in Disabled is harmless. Move an action back directly into `Actions` to compile and restore its bindings; normal validation and hotkey-conflict checks still apply. An active source with the same filename takes precedence over an archived copy. Unknown action names that are not archived still produce errors.
+
+Moving files into/out of Disabled reloads the active configuration automatically. Editing an archived file's contents does not reload it. `CenterMouseOnWindow.cs` has been moved there, so its keyboard and mouse triggers are currently inactive.
+
+Archiving an action releases its triggers even if another action has a compilation error. An invocation already executing can finish; archived actions cannot be started again. Other working actions retain their last valid versions if the rest of the reload fails.
 
 Saving `WinOps.config` or a top-level `Actions\*.cs` file reloads after 650 ms of quiet time. Create/delete/rename and editor replacement saves are supported. Only changed source files are recompiled. A rejected reload retains the previous complete working configuration. Startup errors leave WinOps in the tray so saving a correction can repair it.
 

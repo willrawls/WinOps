@@ -14,7 +14,7 @@ public static class NewTriggerService
         var configPath = Path.Combine(directory, "WinOps.config");
         var before = File.ReadAllText(configPath, Encoding.UTF8);
         var after = before.TrimEnd() + Environment.NewLine + binding.ConfigLine + Environment.NewLine;
-        var bindings = Configuration.Parse(after);
+        var bindings = ActionFiles.ReadBindings(directory, after, newActionName);
         string? actionPath = null;
         string? source = null;
         ActionMetadata? newMetadata = null;

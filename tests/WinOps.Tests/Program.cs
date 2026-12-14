@@ -66,6 +66,7 @@ internal static partial class Program
             Check("Actual global hotkey conflict and rollback", TestRegistration);
             ExtendedChecks(args);
             ActionChecks(args);
+            DisabledChecks(args);
             if (args.Contains("--desktop")) Check("Move real test window; preserve maximized state", TestDesktop);
         }
         finally

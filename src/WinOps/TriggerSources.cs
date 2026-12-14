@@ -13,6 +13,7 @@ public sealed class TriggerSources : IDisposable
     private readonly Action<Binding, TriggerEvent> _dispatch;
     private readonly Func<int> _epoch;
     private volatile bool _enabled;
+    private HashSet<string> _excludedActions = new(StringComparer.Ordinal);
     private bool _disposed;
 
     public TriggerSources(IEnumerable<Binding> bindings, string hostDirectory, Action<Binding, TriggerEvent> dispatch, Action<string> warn, Func<int> epoch)
@@ -27,7 +28,7 @@ public sealed class TriggerSources : IDisposable
                 {
                     if (!_enabled) return;
                     foreach (var binding in mouse)
-                        if (binding.Mouse!.Matches(modifiers, button, isDown)) _dispatch(binding, new());
+                        if (!_excludedActions.Contains(binding.ActionName) && binding.Mouse!.Matches(modifiers, button, isDown)) _dispatch(binding, new());
                 }, warn);
             foreach (var binding in bindings.Where(b => b.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder))
                 _watches.Add(new WatchedPath(binding, hostDirectory, () => _enabled, epoch, dispatch, warn));
@@ -41,6 +42,16 @@ public sealed class TriggerSources : IDisposable
         foreach (var watch in _watches) watch.Clear();
     }
 
+    public void ExcludeActions(HashSet<string> names)
+    {
+        _excludedActions = new HashSet<string>(names, StringComparer.Ordinal);
+        _watches.RemoveAll(watch =>
+        {
+            if (!names.Contains(watch.ActionName)) return false;
+            watch.Dispose(); return true;
+        });
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -52,6 +63,7 @@ public sealed class TriggerSources : IDisposable
 
     private sealed class WatchedPath : IDisposable
     {
+        public string ActionName { get; }
         private readonly object _gate = new();
         private readonly FileSystemWatcher _watcher;
         private readonly System.Threading.Timer _timer;
@@ -62,6 +74,7 @@ public sealed class TriggerSources : IDisposable
         public WatchedPath(Binding binding, string hostDirectory, Func<bool> enabled, Func<int> epoch,
             Action<Binding, TriggerEvent> dispatch, Action<string> warn)
         {
+            ActionName = binding.ActionName;
             var path = binding.Path!;
             _timer = new System.Threading.Timer(_ =>
             {
