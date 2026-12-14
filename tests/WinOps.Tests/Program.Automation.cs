@@ -58,6 +58,8 @@ internal static partial class Program
                     Configuration.Parse("HotkeyMouse:Ctrl+Alt+Shift+F8+LeftClick=Candidate").Single(),
                     Configuration.Parse("HotkeyMouse:Ctrl+Alt+Shift+RightClick=Candidate").Single() })
                 {
+                    // The paced traversal publishes each control incrementally, so wait for this specific shortcut.
+                    PumpUntil(() => AutomationShortcuts.Snapshot(candidate).Usage != null);
                     var task = KeyAvailability.CheckAsync(root, candidate);
                     PumpUntil(() => task.IsCompleted);
                     var result = task.GetAwaiter().GetResult();
