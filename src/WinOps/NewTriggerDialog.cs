@@ -6,13 +6,14 @@ public sealed class NewTriggerDialog : Form
     private readonly TriggerKind _kind;
     private readonly Action<IReadOnlyList<Binding>> _validate;
     private readonly Action<Exception>? _reportError;
+    private readonly Func<Binding, KeyAvailability> _checkAvailability;
     private readonly DialogPreferences _preferences;
     private readonly string _initialTemplate;
     private readonly ToolTip _tooltips = new();
-    private readonly CheckBox _ctrl = new() { Text = "Ctrl", AutoSize = true, Checked = true };
-    private readonly CheckBox _shift = new() { Text = "Shift", AutoSize = true };
-    private readonly CheckBox _alt = new() { Text = "Alt", AutoSize = true, Checked = true };
-    private readonly CheckBox _win = new() { Text = "Win", AutoSize = true };
+    private readonly CheckBox _ctrl = new() { Name = "CtrlModifier", Text = "Ctrl", AutoSize = true, Checked = true };
+    private readonly CheckBox _shift = new() { Name = "ShiftModifier", Text = "Shift", AutoSize = true };
+    private readonly CheckBox _alt = new() { Name = "AltModifier", Text = "Alt", AutoSize = true, Checked = true };
+    private readonly CheckBox _win = new() { Name = "WinModifier", Text = "Win", AutoSize = true };
     private readonly ComboBox _key = new() { Name = "Key", DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
     private readonly ComboBox _mouse = new() { Name = "MouseButton", DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
     private readonly TextBox _path = new() { Name = "WatchPath", Dock = DockStyle.Fill };
@@ -22,14 +23,18 @@ public sealed class NewTriggerDialog : Form
     private readonly GroupBox _newAction = new() { Text = "New Action", Dock = DockStyle.Fill, AutoSize = true };
     private readonly Label _preview = new() { AutoSize = true, MaximumSize = new Size(590, 0), Padding = new Padding(0, 6, 0, 6) };
     public string? CreatedActionPath { get; private set; }
+    private readonly Label _availability = new() { Name = "KeyAvailability", AccessibleName = "Key availability", AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(10, 6, 10, 6), Margin = new Padding(0, 6, 0, 6), BorderStyle = BorderStyle.FixedSingle };
+    private readonly Button _create = new() { Text = "Create", Name = "CreateTrigger", AutoSize = true };
 
-    public NewTriggerDialog(string directory, TriggerKind kind, Action<IReadOnlyList<Binding>> validate, Action<Exception>? reportError = null)
+    public NewTriggerDialog(string directory, TriggerKind kind, Action<IReadOnlyList<Binding>> validate, Action<Exception>? reportError = null, Func<Binding, KeyAvailability>? checkAvailability = null)
     {
         _directory = directory; _kind = kind; _validate = validate; _reportError = reportError;
+        _checkAvailability = checkAvailability ?? (binding => KeyAvailability.Check(directory, binding));
         _preferences = new DialogPreferences(directory, reportError);
         var preferredDirectory = _preferences.CurrentDirectory();
         Text = "New " + DisplayName(kind) + " — WinOps";
         Name = "NewTriggerDialog";
+        Icon = AppIcons.Enabled;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -55,7 +60,10 @@ public sealed class NewTriggerDialog : Form
             if (kind == TriggerKind.HotkeyMouse) _key.Items.Add("(No held key)");
             _key.Items.AddRange(keys.Cast<object>().ToArray());
             _key.SelectedIndex = 0;
-            table.Controls.Add(Row(kind == TriggerKind.Hotkey ? "Key" : "Held key (optional)", _key));
+            var keyRow = Row("Key", _key);
+            keyRow.Controls.OfType<Label>().Single().Name = "KeyLabel";
+            table.Controls.Add(keyRow);
+            if (kind == TriggerKind.HotkeyMouse) _tooltips.SetToolTip(_key, "Optional: hold this key along with the modifiers while clicking, or choose (No held key).");
             if (kind == TriggerKind.HotkeyMouse)
             {
                 _mouse.Items.AddRange(MouseGesture.Buttons); _mouse.SelectedIndex = 0;
@@ -71,6 +79,7 @@ public sealed class NewTriggerDialog : Form
             table.Controls.Add(new Label { AutoSize = true, Text = kind == TriggerKind.WatchFolder ? "Watches immediate children; subfolders are not recursive." : "Watches changes, replacement, deletion, and recreation of this file." });
         }
         table.Controls.Add(_preview);
+        if (kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse) table.Controls.Add(_availability);
         _action.Items.AddRange(Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs").Select(Path.GetFileNameWithoutExtension).Order().Cast<object>().ToArray());
         _action.Items.Add("New Action…");
         _action.SelectedIndex = 0;
@@ -92,9 +101,8 @@ public sealed class NewTriggerDialog : Form
         _newAction.Controls.Add(newFields); table.Controls.Add(_newAction);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(12) };
         var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
-        var save = new Button { Text = "Create", Name = "CreateTrigger", AutoSize = true };
-        save.Click += (_, _) => Save(); buttons.Controls.AddRange([cancel, save]); outer.Controls.Add(buttons, 0, 1);
-        AcceptButton = save; CancelButton = cancel;
+        _create.Click += (_, _) => Save(); buttons.Controls.AddRange([cancel, _create]); outer.Controls.Add(buttons, 0, 1);
+        AcceptButton = _create; CancelButton = cancel;
         _action.SelectedIndexChanged += (_, _) => UpdateNewAction();
         foreach (var box in new[] { _ctrl, _shift, _alt, _win }) box.CheckedChanged += (_, _) => UpdatePreview();
         _key.SelectedIndexChanged += (_, _) => UpdatePreview();
@@ -105,6 +113,7 @@ public sealed class NewTriggerDialog : Form
         _preview.MaximumSize = new Size(ClientSize.Width - 64, 0);
         _tooltips.SetToolTip(_template, _template.Text);
         UpdateNewAction(); UpdatePreview();
+        Activated += (_, _) => UpdateAvailability();
     }
 
     public static string DisplayName(TriggerKind kind) => kind switch
@@ -112,13 +121,14 @@ public sealed class NewTriggerDialog : Form
         TriggerKind.HotkeyMouse => "Hotkey+Mouse", TriggerKind.WatchFolder => "Watch Folder", TriggerKind.WatchFile => "Watch File", _ => "Hotkey"
     };
 
-    private static Control Row(string label, Control field, Control? button = null)
+    private static TableLayoutPanel Row(string label, Control field, Control? button = null)
     {
         var row = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = button == null ? 2 : 3, Margin = new Padding(0, 8, 0, 8) };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145)); row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         if (button != null) row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        row.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }); row.Controls.Add(field);
-        if (button != null) row.Controls.Add(button);
+        row.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+        row.Controls.Add(field, 1, 0);
+        if (button != null) row.Controls.Add(button, 2, 0);
         return row;
     }
 
@@ -136,6 +146,25 @@ public sealed class NewTriggerDialog : Form
     {
         _preview.Text = _kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse ? "Trigger: " + GestureText() : "Trigger: " + _path.Text;
         _tooltips.SetToolTip(_path, _path.Text);
+        UpdateAvailability();
+    }
+    private bool UpdateAvailability()
+    {
+        if (_kind is not (TriggerKind.Hotkey or TriggerKind.HotkeyMouse)) return true;
+        KeyAvailability result;
+        try
+        {
+            var prefix = _kind == TriggerKind.HotkeyMouse ? "HotkeyMouse:" : "";
+            var candidate = Configuration.Parse(prefix + GestureText() + "=AvailabilityCheck").Single();
+            result = _checkAvailability(candidate);
+        }
+        catch (Exception ex) { result = new(false, "Choose a valid key combination", ex.Message); }
+        _availability.Text = result.Message;
+        _availability.ForeColor = result.Available ? Color.Yellow : Color.White;
+        _availability.BackColor = result.Available ? Color.Blue : Color.Pink;
+        _tooltips.SetToolTip(_availability, result.Details);
+        _create.Enabled = result.Available;
+        return result.Available;
     }
     private void BrowseWatch()
     {
@@ -155,6 +184,7 @@ public sealed class NewTriggerDialog : Form
     {
         try
         {
+            if (!UpdateAvailability()) return;
             var newAction = _newAction.Enabled;
             var name = newAction ? _name.Text.Trim() : (string)_action.SelectedItem!;
             var prefix = _kind switch { TriggerKind.HotkeyMouse => "HotkeyMouse:", TriggerKind.WatchFolder => "WatchFolder:", TriggerKind.WatchFile => "WatchFile:", _ => "" };

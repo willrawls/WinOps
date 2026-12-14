@@ -25,6 +25,8 @@ Right-click the tray icon, open **New**, and choose:
 
 Dialogs have wide, resizable path fields. Hover over a path to see it in a tooltip. The initial working folder is `%USERPROFILE%\Documents\WinOps`, created if needed. Choosing another directory in a browser, or successfully creating a watch with a typed path, remembers that directory for future dialogs and program runs. A custom template selected or typed for a keyboard/mouse action also remembers its containing directory. Built-in template choices alone do not change the working folder.
 
+The **Key** label sits to the left of the key dropdown. Changing a key, modifier, or mouse button immediately checks the combination. **White on pink** means it is already mapped or unavailable; **yellow on blue** says **Key is available**. Create is disabled for conflicts or invalid combinations. Hover over the status for details. Keyboard checks include Windows registrations; mouse checks cover WinOps mappings because other applications' mouse combinations cannot be reserved or detected. Saving checks availability again.
+
 Choose an existing action from the dropdown, or select **New Action…**:
 
 1. Enter a C# class/file name such as `ReviewDownloads`, without `.cs`.
@@ -177,6 +179,8 @@ Start-Process .\WinOps.exe -ArgumentList '--check-hotkeys' -Wait -PassThru
 Start-Process .\WinOps.exe -ArgumentList '--install-startup' -Wait
 Start-Process .\WinOps.exe -ArgumentList '--uninstall-startup' -Wait
 ```
+
+The original sunny-window icon is embedded in the executable, dialogs, and tray, with pause/error badges for stopped/error states. Its vector drawing and multi-resolution ICO assets can be regenerated with `Tools\Generate-Icons.ps1`.
 
 ## Windows API references
 

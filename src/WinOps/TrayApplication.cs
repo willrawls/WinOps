@@ -59,7 +59,7 @@ public sealed class TrayApplication : ApplicationContext
         menu.Items.Add(startupItem);
         menu.Opening += (_, _) => startupItem.Checked = File.Exists(StartupShortcut.ShortcutPath);
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
-        _tray = new NotifyIcon { Text = "WinOps — starting", Icon = SystemIcons.Application, ContextMenuStrip = menu, Visible = true };
+        _tray = new NotifyIcon { Text = "WinOps — starting", Icon = AppIcons.Enabled, ContextMenuStrip = menu, Visible = true };
         _singleClick.Tick += (_, _) => { _singleClick.Stop(); Open(Path.Combine(directory, "WinOps.config")); };
         _tray.MouseClick += (_, e) =>
         {
@@ -130,7 +130,7 @@ public sealed class TrayApplication : ApplicationContext
             var owned = _execution.Enabled ? _bindings.Where(b => b.Kind == TriggerKind.Hotkey).Select(b => b.Hotkey).ToHashSet() : [];
             probe.Apply(future.Where(b => b.Kind == TriggerKind.Hotkey && !owned.Contains(b.Hotkey)).ToArray());
             using var sources = new TriggerSources(future, _directory, (_, _) => { }, _log.Warning, () => _execution.Epoch);
-        }, ex => _log.Error("New trigger validation failed.", ex));
+        }, ex => _log.Error("New trigger validation failed.", ex), binding => KeyAvailability.Check(_directory, binding, _bindings));
         if (dialog.ShowDialog() != DialogResult.OK) return;
         RequestReload();
         if (dialog.CreatedActionPath != null) Open(dialog.CreatedActionPath);
@@ -193,7 +193,7 @@ public sealed class TrayApplication : ApplicationContext
         _enabledItem.Checked = _execution.Enabled; _enabledItem.Text = _execution.Enabled ? "Enabled" : "Stopped";
         _status.Text = $"{_bindings.Count} trigger(s)" + (_lastError == null ? "" : " — reload failed");
         _tray.Text = !_execution.Enabled ? "WinOps — stopped" : _lastError == null ? "WinOps — enabled" : "WinOps — check log";
-        _tray.Icon = !_execution.Enabled ? SystemIcons.Hand : _lastError == null ? SystemIcons.Application : SystemIcons.Warning;
+        _tray.Icon = !_execution.Enabled ? AppIcons.Stopped : _lastError == null ? AppIcons.Enabled : AppIcons.Warning;
     }
     private void WriteStatus()
     {

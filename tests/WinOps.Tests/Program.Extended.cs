@@ -41,6 +41,24 @@ internal static partial class Program
             Equal(FileOpener.Resolve(path, false, _ => null, _ => false).Program, "notepad.exe");
             Equal(FileOpener.Resolve(@"C:\folder", true, Find, _ => false).UseShell, true);
         });
+        Check("Live key checks detect configured, active, and Windows conflicts without retaining reservations", () =>
+        {
+            var root = Fixture("availability");
+            var mapped = Configuration.Parse("Alt+Control+F24=Candidate").Single();
+            var result = KeyAvailability.Check(root, mapped);
+            Equal(result.Available, false); Contains(result.Message, "Already mapped to Existing");
+            var occupied = Configuration.Parse("Ctrl+Alt+Shift+F9=OtherApp").Single();
+            var available = Configuration.Parse("Ctrl+Alt+Shift+F10=Candidate").Single();
+            using var owner = new HotkeyWindow(); owner.Apply([occupied]);
+            Equal(KeyAvailability.Check(root, occupied).Available, false);
+            Contains(KeyAvailability.Check(root, occupied, [occupied]).Message, "Already mapped to OtherApp");
+            Equal(KeyAvailability.Check(root, available).Available, true);
+            owner.Apply([occupied, available]); // A successful availability probe must immediately release the key.
+            File.AppendAllText(Path.Combine(root, "WinOps.config"), "HotkeyMouse:Ctrl+Alt+LeftClick=Existing\n", Encoding.UTF8);
+            Equal(KeyAvailability.Check(root, Configuration.Parse("HotkeyMouse:Alt+Control+LeftClick=Candidate").Single()).Available, false);
+            var mouse = KeyAvailability.Check(root, Configuration.Parse("HotkeyMouse:Ctrl+Alt+RightClick=Candidate").Single());
+            Equal(mouse.Available, true); Contains(mouse.Details, "cannot be reserved");
+        });
         Check("Stopped gate invalidates queued work across resume", () =>
         {
             var gate = new ExecutionGate(); var before = gate.Epoch;
@@ -144,12 +162,47 @@ internal static partial class Program
         foreach (var kind in Enum.GetValues<TriggerKind>())
         {
             var root = Fixture("dialog-" + kind);
+            if (kind == TriggerKind.HotkeyMouse)
+                File.AppendAllText(Path.Combine(root, "WinOps.config"), "HotkeyMouse:Ctrl+Alt+LeftClick=Existing\n", Encoding.UTF8);
             var target = Path.Combine(root, "watched.txt"); File.WriteAllText(target, "test", Encoding.UTF8);
             using var dialog = new NewTriggerDialog(root, kind, _ => { });
             dialog.Show(); Application.DoEvents();
             var combo = (ComboBox)dialog.Controls.Find("Action", true).Single(); combo.SelectedIndex = combo.Items.Count - 1;
             ((TextBox)dialog.Controls.Find("NewActionName", true).Single()).Text = "Created";
             ((ComboBox)dialog.Controls.Find("TemplatePath", true).Single()).Text = Path.Combine(root, "Templates", "Example.cs");
+            if (kind == TriggerKind.Hotkey)
+            {
+                var key = (ComboBox)dialog.Controls.Find("Key", true).Single();
+                var label = (Label)dialog.Controls.Find("KeyLabel", true).Single();
+                var status = (Label)dialog.Controls.Find("KeyAvailability", true).Single();
+                var create = (Button)dialog.Controls.Find("CreateTrigger", true).Single();
+                Equal(label.Text, "Key");
+                if (label.RectangleToScreen(label.ClientRectangle).Right > key.RectangleToScreen(key.ClientRectangle).Left)
+                    throw new Exception("Key label is not to the left of its dropdown.");
+                key.SelectedItem = "F24"; Application.DoEvents();
+                Contains(status.Text, "Already mapped"); Equal(status.ForeColor, Color.White); Equal(status.BackColor, Color.Pink); Equal(create.Enabled, false);
+                using (var conflict = new Bitmap(dialog.Width, dialog.Height))
+                {
+                    dialog.DrawToBitmap(conflict, new Rectangle(Point.Empty, dialog.Size)); conflict.Save(Path.Combine(output, "HotkeyMapped.png"));
+                }
+                key.SelectedItem = "F23"; Application.DoEvents();
+                Equal(status.Text, "Key is available"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
+                var ctrl = (CheckBox)dialog.Controls.Find("CtrlModifier", true).Single();
+                var alt = (CheckBox)dialog.Controls.Find("AltModifier", true).Single();
+                ctrl.Checked = false; alt.Checked = false;
+                Equal(create.Enabled, false); Equal(status.BackColor, Color.Pink);
+                ctrl.Checked = true; alt.Checked = true;
+                Equal(status.Text, "Key is available"); Equal(create.Enabled, true);
+            }
+            if (kind == TriggerKind.HotkeyMouse)
+            {
+                var mouse = (ComboBox)dialog.Controls.Find("MouseButton", true).Single();
+                var status = (Label)dialog.Controls.Find("KeyAvailability", true).Single();
+                var create = (Button)dialog.Controls.Find("CreateTrigger", true).Single();
+                Contains(status.Text, "Already mapped"); Equal(status.BackColor, Color.Pink); Equal(create.Enabled, false);
+                mouse.SelectedItem = "RightClick";
+                Equal(status.Text, "Key is available"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
+            }
             if (kind is TriggerKind.WatchFile or TriggerKind.WatchFolder)
                 ((TextBox)dialog.Controls.Find("WatchPath", true).Single()).Text = kind == TriggerKind.WatchFile ? target : root;
             Application.DoEvents();
