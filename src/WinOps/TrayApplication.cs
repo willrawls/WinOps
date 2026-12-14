@@ -12,6 +12,8 @@ public sealed class TrayApplication : ApplicationContext
     private readonly ToolStripMenuItem _status = new("Starting…") { Enabled = false };
     private readonly ToolStripMenuItem _enabledItem = new("Enabled") { Checked = true };
     private readonly ToolStripMenuItem _actionsMenu = new("Actions");
+    private readonly ToolStripMenuItem _editMenu = new("Edit");
+    private readonly ToolStripMenuItem _editTemplateMenu = new("Edit Template");
     private readonly ForegroundTracker _foreground = new();
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 650 };
     private readonly System.Windows.Forms.Timer _singleClick = new() { Interval = SystemInformation.DoubleClickTime + 50 };
@@ -38,6 +40,8 @@ public sealed class TrayApplication : ApplicationContext
         _enabledItem.Click += (_, _) => ToggleEnabled();
         menu.Items.Add(_enabledItem); menu.Items.Add(_status);
         menu.Items.Add(_actionsMenu);
+        menu.Items.Add(_editMenu); menu.Items.Add(_editTemplateMenu);
+        RefreshEditors();
         var newMenu = new ToolStripMenuItem("New");
         foreach (var kind in Enum.GetValues<TriggerKind>())
             newMenu.DropDownItems.Add(NewTriggerDialog.DisplayName(kind), null, (_, _) => NewTrigger(kind));
@@ -46,7 +50,6 @@ public sealed class TrayApplication : ApplicationContext
         menu.Items.Add("Open actions folder", null, (_, _) => Open(Path.Combine(directory, "Actions")));
         menu.Items.Add("Open log", null, (_, _) => Open(log.Path));
         menu.Items.Add("Open documentation", null, (_, _) => Open(Path.Combine(directory, "README.md")));
-        menu.Items.Add("Open action documentation", null, (_, _) => Open(Path.Combine(directory, "Actions.md")));
         menu.Items.Add("Reload now", null, (_, _) => RequestReload());
         menu.Items.Add("Restart", null, (_, _) =>
         {
@@ -61,7 +64,7 @@ public sealed class TrayApplication : ApplicationContext
             catch (Exception ex) { _log.Error("Startup shortcut failed.", ex); NotifyError(ex.Message); }
         };
         menu.Items.Add(startupItem);
-        menu.Opening += (_, _) => { _foreground.Capture(); startupItem.Checked = File.Exists(StartupShortcut.ShortcutPath); };
+        menu.Opening += (_, _) => { _foreground.Capture(); RefreshEditors(); startupItem.Checked = File.Exists(StartupShortcut.ShortcutPath); };
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         _tray = new NotifyIcon { Text = "WinOps — starting", Icon = AppIcons.Enabled, ContextMenuStrip = menu, Visible = true };
         _singleClick.Tick += (_, _) => { _singleClick.Stop(); Open(Path.Combine(directory, "WinOps.config")); };
@@ -132,6 +135,24 @@ public sealed class TrayApplication : ApplicationContext
             _actionsMenu.DropDownItems.Add(item);
         }
         if (_actionsMenu.DropDownItems.Count == 0) _actionsMenu.DropDownItems.Add(new ToolStripMenuItem("No actions loaded") { Enabled = false });
+    }
+
+    private void RefreshEditors()
+    {
+        Populate(_editMenu, Path.Combine(_directory, "Actions"));
+        Populate(_editTemplateMenu, Path.Combine(_directory, "Templates"));
+        void Populate(ToolStripMenuItem menu, string folder)
+        {
+            while (menu.DropDownItems.Count > 0)
+            { var old = menu.DropDownItems[0]; menu.DropDownItems.RemoveAt(0); old.Dispose(); }
+            foreach (var file in Directory.Exists(folder) ? Directory.GetFiles(folder, "*.cs").Order(StringComparer.OrdinalIgnoreCase).ToArray() : [])
+            {
+                var label = System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(file), "(?<!^)([A-Z])", " $1");
+                var item = new ToolStripMenuItem(label) { Tag = file, ToolTipText = file };
+                item.Click += (_, _) => Open(file); menu.DropDownItems.Add(item);
+            }
+            if (menu.DropDownItems.Count == 0) menu.DropDownItems.Add(new ToolStripMenuItem("No files") { Enabled = false });
+        }
     }
 
     private void RunAction(string name, CompiledAction action, ActionContext context, int epoch, bool forcePrompt)
@@ -222,7 +243,8 @@ public sealed class TrayApplication : ApplicationContext
             using var prepared = await Task.Run(() => PreparedReload.Prepare(_directory, _actions));
             if (_closing || generation != _generation) return;
             var version = _sourceVersion + 1;
-            TriggerSources? sources = new(prepared.Bindings, _directory, (binding, trigger) => Dispatch(binding, trigger, version), _log.Warning, () => _execution.Epoch);
+            TriggerSources? sources = new(prepared.Bindings, _directory, (binding, trigger) => Dispatch(binding, trigger, version), _log.Warning, () => _execution.Epoch,
+                prepared.Actions.ToDictionary(pair => pair.Key, pair => pair.Value.Metadata.Watch?.Interval ?? TimeSpan.Zero));
             try
             {
                 _hotkeys.Apply(_execution.Enabled ? prepared.Bindings.Where(b => b.Kind == TriggerKind.Hotkey).ToArray() : []);

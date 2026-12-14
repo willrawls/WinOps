@@ -119,6 +119,36 @@ try {
     if ((Read-SharedText $logPath).Contains('informational trace')) { throw 'Informational trace reached WinOps.log.' }
     Write-Host 'PASS action exception recovery without informational logging'
 
+    $pollDirectory = Join-Path $testDirectory 'PollingTarget'; New-Item -ItemType Directory -Path $pollDirectory | Out-Null
+    $pollTarget = Join-Path $pollDirectory 'source.txt'; [IO.File]::WriteAllText($pollTarget, 'initial')
+    $pollSource = @"
+using System;
+using System.IO;
+using System.Text;
+using WinOps;
+public sealed class PollingProof : IWatchAction {
+    public string Description => "Published polling verification";
+    public ActionInputKind Input => ActionInputKind.File;
+    public string WatchPath => @"$pollTarget";
+    public TimeSpan WatchInterval => new TimeSpan(0, 0, 1);
+    public void Execute(ActionContext c) {
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "poll.marker"), c.FilePath + "|" + File.ReadAllText(c.FilePath, Encoding.UTF8), Encoding.UTF8);
+    }
+}
+"@
+    $count = (Status).ReloadCount
+    [IO.File]::WriteAllText((Join-Path $testDirectory 'Actions\PollingProof.cs'), $pollSource)
+    # Its source path overrides this legacy/config path; the real watch must target pollTarget.
+    [IO.File]::AppendAllText($configPath, "WatchFile:$targetFile=PollingProof`n")
+    Wait-Until { (Status).ReloadCount -gt $count -and (Status).BindingCount -eq 4 } 'source-configured polling watch'
+    [IO.File]::WriteAllText($pollTarget, 'changed content')
+    $pollMarker = Join-Path $testDirectory 'poll.marker'
+    Wait-Until { (Read-SharedText $pollMarker) -eq "$pollTarget|changed content" } 'poll interval action with source path'
+    $written = (Get-Item -LiteralPath $pollMarker).LastWriteTimeUtc
+    Start-Sleep -Milliseconds 1250
+    if ((Get-Item -LiteralPath $pollMarker).LastWriteTimeUtc -ne $written) { throw 'Polling reran an unchanged file.' }
+    Write-Host 'PASS source-configured watch path and interval drive actual polling without unchanged reruns'
+
     [void][WinOpsSmokeNative]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
     if (-not $process.WaitForExit(5000)) { throw 'WinOps did not shut down gracefully.' }
     if (-not (Read-SharedText $logPath).Contains('[SHUTDOWN]')) { throw 'Shutdown was not logged.' }

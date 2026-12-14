@@ -5,11 +5,13 @@ using System.Text;
 using System.Text.Json;
 using WinOps;
 
-public sealed class FileFingerprint : IWinOpsAction
+public sealed class FileFingerprint : IWatchAction
 {
     public string Description => "Create or refresh a JSON report containing a file's SHA-256 fingerprint and size. A watched file's deletion is recorded too. Reports are saved under Documents/WinOps/Reports; source files are unchanged.";
     public ActionCategory Category => ActionCategory.FileSystem;
     public ActionInputKind Input => ActionInputKind.File;
+    public string WatchPath => @"%USERPROFILE%\Documents\WinOps\Notes.txt";
+    public TimeSpan WatchInterval => TimeSpan.Zero;
 
     public void Execute(ActionContext context)
     {

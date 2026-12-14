@@ -9,7 +9,7 @@ namespace WinOps;
 public static class NewTriggerService
 {
     public static string? Add(string directory, Binding binding, string? newActionName, string? templatePath,
-        Action<IReadOnlyList<Binding>>? validateTriggers = null)
+        Action<IReadOnlyList<Binding>>? validateTriggers = null, WatchCreationSettings? watchSettings = null)
     {
         var configPath = Path.Combine(directory, "WinOps.config");
         var before = File.ReadAllText(configPath, Encoding.UTF8);
@@ -27,14 +27,24 @@ public static class NewTriggerService
             if (File.Exists(actionPath)) throw new IOException($"Action '{newActionName}' already exists.");
             if (templatePath == null || !Path.IsPathFullyQualified(templatePath)) throw new FormatException("Choose a template using its full .cs file path.");
             source = RenameTemplate(File.ReadAllText(templatePath, Encoding.UTF8), newActionName);
+            if (watchSettings != null) source = WatchTemplates.Apply(source, watchSettings);
             using var compiled = new ActionCompiler().Compile(actionPath, source);
             newMetadata = compiled.Metadata;
+            if (watchSettings != null && newMetadata.Watch == null)
+                throw new FormatException("Watch templates must implement IWatchAction.");
         }
         else if (!File.Exists(Path.Combine(directory, "Actions", binding.ActionName + ".cs")))
             throw new FileNotFoundException($"Action '{binding.ActionName}' does not exist.");
         // Validate existing sources as well, without changing the active host snapshot.
         using (var current = PreparedReload.Prepare(directory, new Dictionary<string, CompiledAction>()))
         {
+            bindings = bindings.Select(item =>
+            {
+                var metadata = item.ActionName == newActionName ? newMetadata! : current.Actions[item.ActionName].Metadata;
+                if (item.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile && metadata.Watch is { } settings)
+                    return item with { Text = settings.Path, Path = Path.GetFullPath(Environment.ExpandEnvironmentVariables(settings.Path)) };
+                return item;
+            }).ToArray();
             foreach (var item in bindings)
             {
                 var metadata = item.ActionName == newActionName ? newMetadata! : current.Actions[item.ActionName].Metadata;
@@ -43,8 +53,11 @@ public static class NewTriggerService
                     throw new FormatException($"Action '{item.ActionName}' requires {metadata.Input} input, which does not match {item.Kind}.");
             }
         }
+        var resolvedWatches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in bindings)
         {
+            if (item.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile && !resolvedWatches.Add($"{item.Kind}:{item.Path}"))
+                throw new FormatException($"Duplicate resolved watch path: {item.Path}");
             if (item.Kind == TriggerKind.WatchFolder && !Directory.Exists(item.Path)) throw new DirectoryNotFoundException(item.Path);
             if (item.Kind == TriggerKind.WatchFile && !File.Exists(item.Path)) throw new FileNotFoundException("Watched file does not exist.", item.Path);
         }
@@ -80,7 +93,8 @@ public static class NewTriggerService
         var root = tree.GetRoot();
         var classes = root.DescendantNodes().OfType<ClassDeclarationSyntax>().Where(c =>
             c.Modifiers.Any(SyntaxKind.PublicKeyword) && c.BaseList?.Types.Any(t =>
-                t.Type.ToString() is "IWinOpsAction" or "WinOps.IWinOpsAction" or "global::WinOps.IWinOpsAction") == true).ToArray();
+                t.Type.ToString() is "IWinOpsAction" or "WinOps.IWinOpsAction" or "global::WinOps.IWinOpsAction" or
+                    "IWatchAction" or "WinOps.IWatchAction" or "global::WinOps.IWatchAction") == true).ToArray();
         if (classes.Length != 1) throw new FormatException("The template must contain exactly one public class implementing IWinOpsAction.");
         return new RenameClass(classes[0].Identifier.ValueText, actionName).Visit(root)!.ToFullString();
     }

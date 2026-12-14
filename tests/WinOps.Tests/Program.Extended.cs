@@ -57,7 +57,7 @@ internal static partial class Program
             File.AppendAllText(Path.Combine(root, "WinOps.config"), "HotkeyMouse:Ctrl+Alt+LeftClick=Existing\n", Encoding.UTF8);
             Equal(KeyAvailability.Check(root, Configuration.Parse("HotkeyMouse:Alt+Control+LeftClick=Candidate").Single()).Available, false);
             var mouse = KeyAvailability.Check(root, Configuration.Parse("HotkeyMouse:Ctrl+Alt+RightClick=Candidate").Single());
-            Equal(mouse.Available, true); Contains(mouse.Details, "cannot be reserved");
+            Equal(mouse.Available, true); Contains(mouse.Details, "cannot be verified");
         });
         Check("Stopped gate invalidates queued work across resume", () =>
         {
@@ -70,18 +70,21 @@ internal static partial class Program
             Equal(runner.RunAsync("Gated", action, new ActionContext(0, _ => { }), () => gate.Allows(before)).GetAwaiter().GetResult(), false);
             Equal(errors.Count, 0);
         });
-        Check("Common application shortcuts are flagged even if Windows permits registration", () =>
+        Check("Availability follows actual registrations, including the held key of mouse gestures", () =>
         {
-            var root = Fixture("common-shortcuts");
-            foreach (var text in new[] { "Ctrl+Equals", "Control+OemPlus", "Ctrl+Shift+Equals", "Ctrl+C", "Alt+Tab" })
+            var root = Fixture("actual-shortcuts");
+            var candidate = Configuration.Parse("Ctrl+Alt+Shift+F10=Candidate").Single();
+            Equal(KeyAvailability.Check(root, candidate).Available, true);
+            using (var owner = new HotkeyWindow())
             {
-                var binding = Configuration.Parse(text + "=Candidate").Single();
-                if (CommonShortcuts.Find(binding.Hotkey) == null) throw new Exception("Missing known shortcut: " + text);
-                Equal(KeyAvailability.Check(root, binding).Available, false);
+                owner.Apply([candidate]);
+                Equal(KeyAvailability.Check(root, candidate).Available, false);
+                Equal(KeyAvailability.Check(root, Configuration.Parse("HotkeyMouse:Ctrl+Alt+Shift+F10+LeftClick=Candidate").Single()).Available, false);
             }
-            Equal(CommonShortcuts.Find(Hotkey.Parse("Ctrl+Shift+Alt+Equals")), null);
-            var available = KeyAvailability.Check(root, Configuration.Parse("Ctrl+Alt+Shift+F10=Candidate").Single());
+            var available = KeyAvailability.Check(root, candidate);
             Equal(available.Available, true); Contains(available.Message, "global registration"); Contains(available.Details, "Application-local");
+            var mouse = KeyAvailability.Check(root, Configuration.Parse("HotkeyMouse:Ctrl+Alt+Shift+F10+LeftClick=Candidate").Single());
+            Equal(mouse.Available, true); Contains(mouse.Message, "Windows check"); Contains(mouse.Details, "cannot verify");
         });
         Check("Enabled/stopped state persists", () =>
         {
@@ -145,6 +148,8 @@ internal static partial class Program
         File.WriteAllText(Path.Combine(root, "Actions", "Existing.cs"), Source("Existing", ""), Encoding.UTF8);
         File.WriteAllText(Path.Combine(root, "WinOps.config"), "# preserve comment\nCtrl+Alt+F24=Existing\n", Encoding.UTF8);
         File.WriteAllText(Path.Combine(root, "Templates", "Example.cs"), "using WinOps; public sealed class Example : IWinOpsAction { public string Description => \"Example action\"; public Example() {} public void Execute(ActionContext c) {} }", Encoding.UTF8);
+        foreach (var template in new[] { "WatchFolder.cs", "WatchFile.cs" })
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "Templates", template), Path.Combine(root, "Templates", template));
         return root;
     }
 
@@ -179,10 +184,12 @@ internal static partial class Program
                 File.AppendAllText(Path.Combine(root, "WinOps.config"), "HotkeyMouse:Ctrl+Alt+LeftClick=Existing\n", Encoding.UTF8);
             var target = Path.Combine(root, "watched.txt"); File.WriteAllText(target, "test", Encoding.UTF8);
             using var dialog = new NewTriggerDialog(root, kind, _ => { });
+            if (kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)
+                Equal(((TextBox)dialog.Controls.Find("WatchPath", true).Single()).Text, kind == TriggerKind.WatchFolder ? @"%USERPROFILE%\Documents" : @"%USERPROFILE%\Path\Filename.xyz");
             dialog.Show(); Application.DoEvents();
             var combo = (ComboBox)dialog.Controls.Find("Action", true).Single(); combo.SelectedIndex = combo.Items.Count - 1;
             ((TextBox)dialog.Controls.Find("NewActionName", true).Single()).Text = "Created";
-            ((ComboBox)dialog.Controls.Find("TemplatePath", true).Single()).Text = Path.Combine(root, "Templates", "Example.cs");
+            ((ComboBox)dialog.Controls.Find("TemplatePath", true).Single()).Text = Path.Combine(root, "Templates", kind switch { TriggerKind.WatchFolder => "WatchFolder.cs", TriggerKind.WatchFile => "WatchFile.cs", _ => "Example.cs" });
             if (kind == TriggerKind.Hotkey)
             {
                 var key = (ComboBox)dialog.Controls.Find("Key", true).Single();
@@ -193,12 +200,15 @@ internal static partial class Program
                 if (label.RectangleToScreen(label.ClientRectangle).Right > key.RectangleToScreen(key.ClientRectangle).Left)
                     throw new Exception("Key label is not to the left of its dropdown.");
                 var altModifier = (CheckBox)dialog.Controls.Find("AltModifier", true).Single();
-                altModifier.Checked = false; key.SelectedItem = "Equals"; Application.DoEvents();
-                Equal(status.BackColor, Color.Pink); Equal(status.ForeColor, Color.White); Equal(create.Enabled, false);
-                using (var common = new Bitmap(dialog.Width, dialog.Height))
+                using (var occupied = new HotkeyWindow())
                 {
-                    dialog.DrawToBitmap(common, new Rectangle(Point.Empty, dialog.Size)); common.Save(Path.Combine(output, "HotkeyCommonConflict.png"));
+                    occupied.Apply(Configuration.Parse("Ctrl+Equals=OtherApplication"));
+                    altModifier.Checked = false; key.SelectedItem = "Equals"; Application.DoEvents();
+                    Equal(status.BackColor, Color.Pink); Equal(status.ForeColor, Color.White); Equal(create.Enabled, false);
                 }
+                // A common shortcut is accepted when Windows really allows it; there is no blacklist.
+                altModifier.Checked = true; altModifier.Checked = false;
+                Equal(create.Enabled, true);
                 altModifier.Checked = true;
                 key.SelectedItem = "F24"; Application.DoEvents();
                 Contains(status.Text, "Already mapped"); Equal(status.ForeColor, Color.White); Equal(status.BackColor, Color.Pink); Equal(create.Enabled, false);
@@ -222,10 +232,15 @@ internal static partial class Program
                 var create = (Button)dialog.Controls.Find("CreateTrigger", true).Single();
                 Contains(status.Text, "Already mapped"); Equal(status.BackColor, Color.Pink); Equal(create.Enabled, false);
                 mouse.SelectedItem = "RightClick";
-                Equal(status.Text, "No WinOps mapping found (other apps unchecked)"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
+                Equal(status.Text, "No WinOps conflict; external mouse use is unverified"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
             }
             if (kind is TriggerKind.WatchFile or TriggerKind.WatchFolder)
+            {
                 ((TextBox)dialog.Controls.Find("WatchPath", true).Single()).Text = kind == TriggerKind.WatchFile ? target : root;
+                PumpUntil(() => ((Button)dialog.Controls.Find("CreateTrigger", true).Single()).Enabled);
+                Equal(((NumericUpDown)dialog.Controls.Find("IntervalSeconds", true).Single()).Value, kind == TriggerKind.WatchFile ? 5M : 10M);
+                ((NumericUpDown)dialog.Controls.Find("IntervalSeconds", true).Single()).Value = 1;
+            }
             Application.DoEvents();
             using var bitmap = new Bitmap(dialog.Width, dialog.Height); dialog.DrawToBitmap(bitmap, dialog.ClientRectangle with { Size = dialog.Size });
             bitmap.Save(Path.Combine(output, kind + ".png"));
@@ -233,6 +248,11 @@ internal static partial class Program
             Application.DoEvents();
             Equal(dialog.DialogResult, DialogResult.OK);
             Equal(File.Exists(Path.Combine(root, "Actions", "Created.cs")), true);
+            if (kind is TriggerKind.WatchFile or TriggerKind.WatchFolder)
+            {
+                var path = Path.Combine(root, "Actions", "Created.cs"); using var compiled = new ActionCompiler().Compile(path, File.ReadAllText(path, Encoding.UTF8));
+                Equal(compiled.Metadata.Watch!.Interval, TimeSpan.FromSeconds(1)); Equal(compiled.Metadata.Watch.Path, kind == TriggerKind.WatchFile ? target : root);
+            }
             Equal(Configuration.Parse(File.ReadAllText(Path.Combine(root, "WinOps.config"), Encoding.UTF8)).Last().Kind, kind);
             dialog.Close();
         }
@@ -273,6 +293,9 @@ internal static partial class Program
             var menu = icon.ContextMenuStrip!;
             var enabled = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Enabled");
             var newMenu = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "New");
+            Equal(menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Text == "Open action documentation"), false);
+            Equal(menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Edit").DropDownItems.Count, 1);
+            Equal(menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Edit Template").DropDownItems.Count, 3);
             Equal(string.Join('|', newMenu.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)), "Hotkey|Hotkey+Mouse|Watch Folder|Watch File");
             PostMessage(window.Handle, 0x312, 1, 0);
             PumpUntil(() => File.Exists(marker));

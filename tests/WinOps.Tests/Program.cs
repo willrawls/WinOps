@@ -67,6 +67,7 @@ internal static partial class Program
             ExtendedChecks(args);
             ActionChecks(args);
             DisabledChecks(args);
+            WatchTemplateChecks();
             if (args.Contains("--desktop")) Check("Move real test window; preserve maximized state", TestDesktop);
         }
         finally

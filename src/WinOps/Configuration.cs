@@ -76,7 +76,7 @@ public sealed record Binding(Hotkey Hotkey, string Text, string ActionName)
 
 public static class Configuration
 {
-    public static IReadOnlyList<Binding> Parse(string content)
+    public static IReadOnlyList<Binding> Parse(string content, bool validateWatchDuplicates = true)
     {
         var bindings = new List<Binding>();
         var errors = new List<string>();
@@ -120,7 +120,8 @@ public static class Configuration
                     binding = new Binding(hotkey, keyText, action);
                     identity = $"Key:{hotkey.Modifiers}:{hotkey.VirtualKey}";
                 }
-                if (!seen.Add(identity)) throw new FormatException($"Duplicate hotkey or watch trigger '{keyText}'.");
+                if (!seen.Add(identity) && (validateWatchDuplicates || binding.Kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse))
+                    throw new FormatException($"Duplicate hotkey or watch trigger '{keyText}'.");
                 bindings.Add(binding);
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException or NotSupportedException)

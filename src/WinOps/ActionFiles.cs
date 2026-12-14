@@ -26,7 +26,7 @@ public static class ActionFiles
     public static IReadOnlyList<Binding> ReadBindings(string directory, string content, string? additionalActiveName = null)
     {
         var disabled = DisabledNames(directory, additionalActiveName);
-        if (disabled.Count == 0) return Configuration.Parse(content);
+        if (disabled.Count == 0) return Configuration.Parse(content, validateWatchDuplicates: false);
         var lines = content.Split('\n');
         for (var i = 0; i < lines.Length; i++)
         {
@@ -36,6 +36,6 @@ public static class ActionFiles
             if (equals >= 0 && disabled.Contains(line[(equals + 1)..].Trim())) lines[i] = "";
         }
         // Blank inactive lines rather than removing them, preserving error line numbers.
-        return Configuration.Parse(string.Join('\n', lines));
+        return Configuration.Parse(string.Join('\n', lines), validateWatchDuplicates: false);
     }
 }

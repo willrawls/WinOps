@@ -25,7 +25,8 @@ internal static class Program
                             if (args[0] == "--check-hotkeys")
                             {
                                 using var window = new HotkeyWindow(); window.Apply(prepared.Bindings.Where(b => b.Kind == TriggerKind.Hotkey).ToArray());
-                                using var sources = new TriggerSources(prepared.Bindings, directory, (_, _) => { }, log.Warning, () => 0);
+                                using var sources = new TriggerSources(prepared.Bindings, directory, (_, _) => { }, log.Warning, () => 0,
+                                    prepared.Actions.ToDictionary(pair => pair.Key, pair => pair.Value.Metadata.Watch?.Interval ?? TimeSpan.Zero));
                             }
                         }
                         return 0;

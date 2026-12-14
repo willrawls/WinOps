@@ -25,6 +25,15 @@ public sealed class NewTriggerDialog : Form
     public string? CreatedActionPath { get; private set; }
     private readonly Label _availability = new() { Name = "KeyAvailability", AccessibleName = "Key availability", AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(10, 6, 10, 6), Margin = new Padding(0, 6, 0, 6), BorderStyle = BorderStyle.FixedSingle };
     private readonly Button _create = new() { Text = "Create", Name = "CreateTrigger", AutoSize = true };
+    private bool IsWatch => _kind is TriggerKind.WatchFolder or TriggerKind.WatchFile;
+    private readonly NumericUpDown _hours = new() { Name = "IntervalHours", Maximum = 999, Width = 85 };
+    private readonly NumericUpDown _minutes = new() { Name = "IntervalMinutes", Maximum = 59, Width = 75 };
+    private readonly NumericUpDown _seconds = new() { Name = "IntervalSeconds", Maximum = 59, Width = 75 };
+    private readonly Label _templateStatus = new() { Name = "TemplateStatus", AutoSize = true, MaximumSize = new Size(1050, 0) };
+    private readonly System.Windows.Forms.Timer _templateDelay = new() { Interval = 350 };
+    private bool _templateValid = true;
+    private bool _watchPathEdited;
+    private bool _settingTemplateDefaults;
 
     public NewTriggerDialog(string directory, TriggerKind kind, Action<IReadOnlyList<Binding>> validate, Action<Exception>? reportError = null, Func<Binding, KeyAvailability>? checkAvailability = null)
     {
@@ -46,7 +55,7 @@ public sealed class NewTriggerDialog : Form
         Controls.Add(outer);
         var table = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 1, AutoScroll = true };
         outer.Controls.Add(table, 0, 0);
-        table.Controls.Add(new Label { Text = "Choose a trigger and an existing action, or create an action from a C# template.", AutoSize = true, MaximumSize = new Size(640, 0) });
+        table.Controls.Add(new Label { Text = IsWatch ? "Choose the watched path, enter an action name, and select a C# watch template." : "Choose a trigger and an existing action, or create an action from a C# template.", AutoSize = true, MaximumSize = new Size(1000, 0) });
         if (kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse)
         {
             var modifiers = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
@@ -72,7 +81,7 @@ public sealed class NewTriggerDialog : Form
         }
         else
         {
-            _path.Text = kind == TriggerKind.WatchFolder ? preferredDirectory : Path.TrimEndingDirectorySeparator(preferredDirectory) + Path.DirectorySeparatorChar;
+            _path.Text = kind == TriggerKind.WatchFolder ? @"%USERPROFILE%\Documents" : @"%USERPROFILE%\Path\Filename.xyz";
             var browse = new Button { Text = "Browse…", AutoSize = true };
             browse.Click += (_, _) => BrowseWatch();
             table.Controls.Add(Row(kind == TriggerKind.WatchFolder ? "Folder path" : "Full file path", _path, browse));
@@ -85,13 +94,13 @@ public sealed class NewTriggerDialog : Form
             {
                 Name = "AvailabilityScope", AutoSize = true, MaximumSize = new Size(ClientSize.Width - 64, 0),
                 Text = kind == TriggerKind.Hotkey
-                    ? "Checks WinOps, Windows global registrations, and common shortcuts. Application-specific shortcuts may still be in use."
-                    : "Checks WinOps mouse mappings. Other applications' mouse shortcuts cannot be detected."
+                    ? "Checks actual WinOps mappings and Windows global registrations. Application-local shortcuts cannot all be queried."
+                    : "Checks actual overlapping WinOps mappings and Windows registration of a held key. External mouse use cannot be verified."
             });
-        _action.Items.AddRange(Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs").Select(Path.GetFileNameWithoutExtension).Order().Cast<object>().ToArray());
+        if (!IsWatch) _action.Items.AddRange(Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs").Select(Path.GetFileNameWithoutExtension).Order().Cast<object>().ToArray());
         _action.Items.Add("New Action…");
         _action.SelectedIndex = 0;
-        table.Controls.Add(Row("Action", _action));
+        var actionRow = Row("Action", _action); actionRow.Visible = !IsWatch; table.Controls.Add(actionRow);
         var newFields = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Padding = new Padding(8) };
         newFields.Controls.Add(Row("Action name", _name));
         var browseTemplate = new Button { Text = "Browse…", AutoSize = true };
@@ -102,9 +111,19 @@ public sealed class NewTriggerDialog : Form
         };
         var templates = Path.Combine(directory, "Templates");
         if (Directory.Exists(templates)) foreach (var file in Directory.GetFiles(templates, "*.cs").Order()) _template.Items.Add(file);
-        _initialTemplate = Path.Combine(directory, "Templates", kind == TriggerKind.HotkeyMouse ? "Mouse.cs" : kind == TriggerKind.Hotkey ? "Keyboard.cs" : "FileSystem.cs");
+        _initialTemplate = Path.Combine(directory, "Templates", kind switch { TriggerKind.HotkeyMouse => "Mouse.cs", TriggerKind.Hotkey => "Keyboard.cs", TriggerKind.WatchFolder => "WatchFolder.cs", _ => "WatchFile.cs" });
         _template.Text = _initialTemplate;
         newFields.Controls.Add(Row("Template .cs path", _template, browseTemplate));
+        if (IsWatch)
+        {
+            var interval = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Top, WrapContents = false, Margin = Padding.Empty };
+            interval.Controls.AddRange([_hours, new Label { Text = "hours", AutoSize = true, Padding = new Padding(0, 5, 8, 0) }, _minutes,
+                new Label { Text = "minutes", AutoSize = true, Padding = new Padding(0, 5, 8, 0) }, _seconds,
+                new Label { Text = "seconds", AutoSize = true, Padding = new Padding(0, 5, 0, 0) }]);
+            newFields.Controls.Add(Row("Check interval", interval));
+            newFields.Controls.Add(_templateStatus);
+            newFields.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(980, 0), Text = "Defaults come from the template. Zero uses immediate change events; positive intervals check for changes periodically." });
+        }
         newFields.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(600, 0), Text = "Type a full template path or browse. WinOps copies it into Actions, renames the class, and compiles it before saving." });
         _newAction.Controls.Add(newFields); table.Controls.Add(_newAction);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(12) };
@@ -115,12 +134,18 @@ public sealed class NewTriggerDialog : Form
         foreach (var box in new[] { _ctrl, _shift, _alt, _win }) box.CheckedChanged += (_, _) => UpdatePreview();
         _key.SelectedIndexChanged += (_, _) => UpdatePreview();
         _mouse.SelectedIndexChanged += (_, _) => UpdatePreview();
-        _path.TextChanged += (_, _) => UpdatePreview();
-        _template.TextChanged += (_, _) => _tooltips.SetToolTip(_template, _template.Text);
+        _path.TextChanged += (_, _) => { if (!_settingTemplateDefaults) _watchPathEdited = true; UpdatePreview(); };
+        _template.TextChanged += (_, _) =>
+        {
+            _tooltips.SetToolTip(_template, _template.Text);
+            if (IsWatch) { _templateValid = false; _create.Enabled = false; _templateDelay.Stop(); _templateDelay.Start(); }
+        };
+        _templateDelay.Tick += (_, _) => { _templateDelay.Stop(); LoadWatchDefaults(); };
         SizeChanged += (_, _) => _preview.MaximumSize = new Size(Math.Max(200, ClientSize.Width - 64), 0);
         _preview.MaximumSize = new Size(ClientSize.Width - 64, 0);
         _tooltips.SetToolTip(_template, _template.Text);
         UpdateNewAction(); UpdatePreview();
+        if (IsWatch) LoadWatchDefaults();
         Activated += (_, _) => UpdateAvailability();
     }
 
@@ -158,7 +183,7 @@ public sealed class NewTriggerDialog : Form
     }
     private bool UpdateAvailability()
     {
-        if (_kind is not (TriggerKind.Hotkey or TriggerKind.HotkeyMouse)) return true;
+        if (IsWatch) { _create.Enabled = _templateValid; return _templateValid; }
         KeyAvailability result;
         try
         {
@@ -173,6 +198,21 @@ public sealed class NewTriggerDialog : Form
         _tooltips.SetToolTip(_availability, result.Details);
         _create.Enabled = result.Available;
         return result.Available;
+    }
+    private void LoadWatchDefaults()
+    {
+        try
+        {
+            var defaults = WatchTemplates.ReadDefaults(Environment.ExpandEnvironmentVariables(_template.Text.Trim().Trim('"')));
+            _settingTemplateDefaults = true;
+            try { if (!_watchPathEdited) _path.Text = defaults.Path; }
+            finally { _settingTemplateDefaults = false; }
+            _hours.Value = (decimal)Math.Floor(defaults.Interval.TotalHours); _minutes.Value = defaults.Interval.Minutes; _seconds.Value = defaults.Interval.Seconds;
+            _templateValid = true; _templateStatus.ForeColor = SystemColors.ControlText;
+            _templateStatus.Text = "Template defaults loaded. The chosen path and interval will be written into the copied .cs file.";
+        }
+        catch (Exception ex) { _templateValid = false; _templateStatus.ForeColor = Color.Maroon; _templateStatus.Text = ex.Message; }
+        _create.Enabled = _templateValid;
     }
     private void BrowseWatch()
     {
@@ -199,7 +239,8 @@ public sealed class NewTriggerDialog : Form
             var trigger = _kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse ? GestureText() : _path.Text.Trim().Trim('"');
             var binding = Configuration.Parse(prefix + trigger + "=" + name).Single();
             CreatedActionPath = NewTriggerService.Add(_directory, binding, newAction ? name : null,
-                newAction ? Environment.ExpandEnvironmentVariables(_template.Text.Trim().Trim('"')) : null, _validate);
+                newAction ? Environment.ExpandEnvironmentVariables(_template.Text.Trim().Trim('"')) : null, _validate,
+                IsWatch ? new WatchCreationSettings(trigger, (int)_hours.Value, (int)_minutes.Value, (int)_seconds.Value) : null);
             if (_kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)
                 RememberDirectory(_kind == TriggerKind.WatchFolder ? binding.Path! : Path.GetDirectoryName(binding.Path!)!);
             else if (newAction && !_template.Text.Equals(_initialTemplate, StringComparison.OrdinalIgnoreCase))
@@ -218,7 +259,7 @@ public sealed class NewTriggerDialog : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _tooltips.Dispose();
+        if (disposing) { _tooltips.Dispose(); _templateDelay.Stop(); _templateDelay.Dispose(); }
         base.Dispose(disposing);
     }
 }

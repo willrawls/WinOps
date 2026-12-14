@@ -18,7 +18,7 @@ public static class ActionDocumentation
         text.Append("Save a top-level `Actions/*.cs` file to compile and reload it automatically. A failed reload keeps the previous working configuration active; see `WinOps.log` for details. ");
         text.Append("Action exceptions are logged and later hotkeys remain usable. See [README.md](README.md) for configuration, templates, deployment, and limitations.\n\n");
         text.Append("Folder actions receive `context.FolderPath`; file actions receive `context.FilePath` (absolute paths). Both also receive `ChangedPath` and `ChangeType`. Watches cover immediate children and coalesce bursts. ");
-        text.Append("The log contains only startup, shutdown, warnings, and errors. See [README.md](README.md) for the new-user guide and abbreviated examples of all four templates.\n\n");
+        text.Append("The log contains only startup, shutdown, warnings, and errors. Use **Edit** for action code and **Edit Template** for templates. See [README.md](README.md) for template examples and watch setup.\n\n");
         text.Append("| Action | Hotkey | Hotkey + mouse | Folder to watch | File to watch | Source |\n");
         text.Append("| --- | --- | --- | --- | --- | --- |\n");
         var metadata = actions.OrderBy(a => a.Name, StringComparer.Ordinal).ToArray();
@@ -32,6 +32,8 @@ public static class ActionDocumentation
         foreach (var action in metadata)
         {
             text.Append($"\n## {action.Name}\n\n{action.Description}\n\nCategory: **{action.Category}**. Manual input: **{(action.Input == ActionInputKind.FolderOrFile ? "Folder or file" : action.Input.ToString())}**.\n");
+            if (action.Watch is { } watch)
+                text.Append($"\nSource watch path: `{watch.Path}`. Check interval: **{(watch.Interval == TimeSpan.Zero ? "Immediate change events" : $"{(int)watch.Interval.TotalHours:00}:{watch.Interval.Minutes:00}:{watch.Interval.Seconds:00}")}** (hours:minutes:seconds). Edit `WatchPath` and `WatchInterval` in the action source to change them.\n");
         }
         text.Append("\n`Equals` is the main keyboard `=/+` key; the default requires Ctrl, Shift, and Alt.\n");
         return text.ToString();

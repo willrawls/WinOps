@@ -14,11 +14,13 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using WinOps;
 
-public sealed class FileSystem : IWinOpsAction
+public sealed class FileSystem : IWatchAction
 {
     public string Description => "Read a selected file or list the files in a selected folder. Replace this description with what your action does.";
     public ActionCategory Category => ActionCategory.FileSystem;
     public ActionInputKind Input => ActionInputKind.FolderOrFile;
+    public string WatchPath => @"%USERPROFILE%\Documents";
+    public TimeSpan WatchInterval => TimeSpan.Zero;
     public void Execute(ActionContext context)
     {
         // Watch File supplies the selected full path, even for a deletion/recreation event.

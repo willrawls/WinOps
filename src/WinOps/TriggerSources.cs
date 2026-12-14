@@ -9,6 +9,7 @@ public sealed record TriggerEvent(string? ChangedPath = null, WatcherChangeTypes
 public sealed class TriggerSources : IDisposable
 {
     private readonly List<WatchedPath> _watches = [];
+    private readonly List<PollingWatch> _polls = [];
     private readonly MouseHook? _mouse;
     private readonly Action<Binding, TriggerEvent> _dispatch;
     private readonly Func<int> _epoch;
@@ -16,7 +17,8 @@ public sealed class TriggerSources : IDisposable
     private HashSet<string> _excludedActions = new(StringComparer.Ordinal);
     private bool _disposed;
 
-    public TriggerSources(IEnumerable<Binding> bindings, string hostDirectory, Action<Binding, TriggerEvent> dispatch, Action<string> warn, Func<int> epoch)
+    public TriggerSources(IEnumerable<Binding> bindings, string hostDirectory, Action<Binding, TriggerEvent> dispatch, Action<string> warn, Func<int> epoch,
+        IReadOnlyDictionary<string, TimeSpan>? intervals = null)
     {
         _dispatch = dispatch;
         _epoch = epoch;
@@ -31,7 +33,11 @@ public sealed class TriggerSources : IDisposable
                         if (!_excludedActions.Contains(binding.ActionName) && binding.Mouse!.Matches(modifiers, button, isDown)) _dispatch(binding, new());
                 }, warn);
             foreach (var binding in bindings.Where(b => b.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder))
-                _watches.Add(new WatchedPath(binding, hostDirectory, () => _enabled, epoch, dispatch, warn));
+            {
+                var interval = intervals?.GetValueOrDefault(binding.ActionName) ?? TimeSpan.Zero;
+                if (interval > TimeSpan.Zero) _polls.Add(new PollingWatch(binding, hostDirectory, interval, () => _enabled, epoch, dispatch, warn));
+                else _watches.Add(new WatchedPath(binding, hostDirectory, () => _enabled, epoch, dispatch, warn));
+            }
         }
         catch { Dispose(); throw; }
     }
@@ -40,12 +46,18 @@ public sealed class TriggerSources : IDisposable
     {
         _enabled = value;
         foreach (var watch in _watches) watch.Clear();
+        foreach (var poll in _polls) poll.SetEnabled(value);
     }
 
     public void ExcludeActions(HashSet<string> names)
     {
         _excludedActions = new HashSet<string>(names, StringComparer.Ordinal);
         _watches.RemoveAll(watch =>
+        {
+            if (!names.Contains(watch.ActionName)) return false;
+            watch.Dispose(); return true;
+        });
+        _polls.RemoveAll(watch =>
         {
             if (!names.Contains(watch.ActionName)) return false;
             watch.Dispose(); return true;
@@ -59,6 +71,96 @@ public sealed class TriggerSources : IDisposable
         _enabled = false;
         _mouse?.Dispose();
         foreach (var watch in _watches) watch.Dispose();
+        foreach (var poll in _polls) poll.Dispose();
+    }
+
+    private sealed class PollingWatch : IDisposable
+    {
+        private sealed record Stamp(bool Folder, long Length, long Modified);
+        private sealed record Snapshot(bool Exists, Dictionary<string, Stamp> Entries);
+        private readonly object _gate = new();
+        private readonly Binding _binding;
+        private readonly string _hostDirectory;
+        private readonly TimeSpan _interval;
+        private readonly Func<bool> _enabled;
+        private readonly Func<int> _epoch;
+        private readonly Action<Binding, TriggerEvent> _dispatch;
+        private readonly Action<string> _warn;
+        private readonly System.Threading.Timer _timer;
+        private Snapshot? _previous;
+        private bool _disposed;
+        private int _checking;
+        private string? _lastError;
+        public string ActionName => _binding.ActionName;
+
+        public PollingWatch(Binding binding, string hostDirectory, TimeSpan interval, Func<bool> enabled, Func<int> epoch,
+            Action<Binding, TriggerEvent> dispatch, Action<string> warn)
+        {
+            _binding = binding; _hostDirectory = hostDirectory; _interval = interval; _enabled = enabled;
+            _epoch = epoch; _dispatch = dispatch; _warn = warn;
+            _timer = new System.Threading.Timer(_ => Check());
+        }
+        public void SetEnabled(bool value)
+        {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                _timer.Change(Timeout.Infinite, Timeout.Infinite); _previous = null;
+                if (!value) return;
+                try { _previous = Read(); _lastError = null; }
+                catch (Exception ex) { Report(ex); }
+                _timer.Change(_interval, _interval);
+            }
+        }
+        private Snapshot Read()
+        {
+            var path = _binding.Path!;
+            var entries = new Dictionary<string, Stamp>(StringComparer.OrdinalIgnoreCase);
+            if (_binding.Kind == TriggerKind.WatchFile)
+            {
+                var file = new FileInfo(path);
+                if (!file.Exists || IsHostOutput(path, _hostDirectory)) return new(false, entries);
+                entries[path] = new(false, file.Length, file.LastWriteTimeUtc.Ticks); return new(true, entries);
+            }
+            var folder = new DirectoryInfo(path);
+            if (!folder.Exists) return new(false, entries);
+            foreach (var item in folder.EnumerateFileSystemInfos().OrderBy(item => item.FullName, StringComparer.OrdinalIgnoreCase))
+            {
+                if (IsHostOutput(item.FullName, _hostDirectory)) continue;
+                entries[item.FullName] = new(item is DirectoryInfo, item is FileInfo file ? file.Length : 0, item.LastWriteTimeUtc.Ticks);
+            }
+            return new(true, entries);
+        }
+        private void Check()
+        {
+            if (!_enabled() || Interlocked.CompareExchange(ref _checking, 1, 0) != 0) return;
+            var epoch = _epoch();
+            try
+            {
+                var current = Read(); Snapshot? previous;
+                lock (_gate)
+                {
+                    if (_disposed || !_enabled() || _epoch() != epoch) return;
+                    previous = _previous; _previous = current; _lastError = null;
+                }
+                if (previous == null) return;
+                var added = current.Entries.Keys.FirstOrDefault(path => !previous.Entries.ContainsKey(path));
+                var removed = previous.Entries.Keys.FirstOrDefault(path => !current.Entries.ContainsKey(path));
+                var modified = current.Entries.FirstOrDefault(item => previous.Entries.TryGetValue(item.Key, out var before) && before != item.Value).Key;
+                if (previous.Exists == current.Exists && added == null && removed == null && modified == null) return;
+                var change = previous.Exists != current.Exists ? (current.Exists ? WatcherChangeTypes.Created : WatcherChangeTypes.Deleted)
+                    : added != null ? WatcherChangeTypes.Created : removed != null ? WatcherChangeTypes.Deleted : WatcherChangeTypes.Changed;
+                if (_enabled() && _epoch() == epoch) _dispatch(_binding, new(added ?? removed ?? modified ?? _binding.Path, change, epoch));
+            }
+            catch (Exception ex) { Report(ex); }
+            finally { Interlocked.Exchange(ref _checking, 0); }
+        }
+        private void Report(Exception ex)
+        {
+            if (_lastError == ex.Message) return;
+            _lastError = ex.Message; _warn($"Polling '{_binding.Path}' failed: {ex.Message}");
+        }
+        public void Dispose() { lock (_gate) { _disposed = true; _timer.Dispose(); _previous = null; } }
     }
 
     private sealed class WatchedPath : IDisposable

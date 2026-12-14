@@ -44,20 +44,43 @@ Right-click the tray icon, open **New**, and choose:
 | **Watch Folder** | Folder path and action | A child file/folder is created, changed, deleted, or renamed |
 | **Watch File** | Full file path and action | That file changes, is replaced, is deleted, or is recreated |
 
-Dialogs have wide, resizable path fields. Hover over a path to see it in a tooltip. The initial working folder is `%USERPROFILE%\Documents\WinOps`, created if needed. Choosing another directory in a browser, or successfully creating a watch with a typed path, remembers that directory for future dialogs and program runs. A custom template selected or typed for a keyboard/mouse action also remembers its containing directory. Built-in template choices alone do not change the working folder.
+Dialogs have wide, resizable path fields. Hover over a path to see it in a tooltip. File browsers remember selected directories; their initial working folder is `%USERPROFILE%\Documents\WinOps`, created if needed. Watch path text comes from its selected template (the built-in defaults are listed below). Choosing another directory or successfully creating a watch remembers that directory for browsing on future runs.
 
-The **Key** label sits to the left of the key dropdown. Changing a key, modifier, or mouse button immediately checks the combination. **White on pink** means an existing WinOps mapping, a Windows registration failure, a known common shortcut risk, or invalid input; Create is disabled. `Ctrl+Equals` and other common zoom/editing/tab/window shortcuts are flagged even if Windows allows registration. Hover over the status for details.
+The **Key** label sits to the left of the key dropdown. Changing a key, modifier, or mouse button immediately checks actual bindings. **White on pink** means a configured/active WinOps conflict, a Windows global-registration failure, or invalid input; Create is disabled. There is no common-shortcut blacklist: keys are never rejected merely because applications commonly use them. Hover over the status for details.
 
-**Yellow on blue** says **Key is available for global registration**, not that it is unused in every application. Windows checks registered global hotkeys; applications can handle local shortcuts or keyboard hooks without registering them. WinOps cannot enumerate all of those, so the dialog displays this limitation. The common-shortcut list is a risk check, not proof of which running application owns a combination. Mouse checks cover WinOps mappings only. Saving checks availability again.
+**Yellow on blue** says **Key is available for global registration**, not that it is unused in every application. Applications can handle local shortcuts or keyboard hooks without registering them; WinOps cannot enumerate all of those. Mouse checks detect actual overlapping WinOps mouse bindings and keyboard bindings using the held key. If there is a held key, its keyboard part is also tested against Windows global registrations. Windows cannot verify whether another application uses the complete mouse combination, so the status explicitly says it remains unverified. Saving checks again.
 
 Choose an existing action from the dropdown, or select **New Action…**:
 
 1. Enter a C# class/file name such as `ReviewDownloads`, without `.cs`.
-2. Choose a bundled template in the editable template dropdown, type a full `.cs` template path, or use **Browse**. The defaults are Keyboard for Hotkey, Mouse for Hotkey+Mouse, and FileSystem for watches.
+2. Choose a bundled template in the editable template dropdown, type a full `.cs` template path, or use **Browse**. The defaults are Keyboard for Hotkey, Mouse for Hotkey+Mouse, WatchFolder for Watch Folder, and WatchFile for Watch File.
 3. Click **Create**. WinOps validates the trigger, checks new keyboard hotkeys for conflicts, renames the template's class and constructor, compiles it, creates `Actions\ReviewDownloads.cs`, and appends the binding to `WinOps.config`.
 4. The new action source opens in the editor. Implement its work and save. WinOps compiles and reloads the new version automatically.
 
 Existing files are never overwritten by **New Action**. Compilation/validation failures leave the action and config files unchanged. You can cancel a dialog without creating anything.
+
+### New Watch Folder / New Watch File
+
+These dialogs start in template-copy mode: enter an action name, select or browse a template, and enter or browse the watched path. Initial template paths are exactly `%USERPROFILE%\Documents` for a folder and `%USERPROFILE%\Path\Filename.xyz` for a file. The file value is a placeholder; choose an existing real file before creating the action. Browsers continue remembering selected directories.
+
+**Hours / minutes / seconds** load from the chosen template. WatchFolder defaults to 00:00:10; WatchFile defaults to 00:00:05. Change them before clicking Create. The copied `.cs` contains the chosen path and interval as read-only properties:
+
+```csharp
+public sealed class MyWatch : IWatchAction
+{
+    public string Description => "Describe the work this watch performs.";
+    public ActionInputKind Input => ActionInputKind.Folder;
+    public string WatchPath => @"%USERPROFILE%\Documents";
+    public TimeSpan WatchInterval => new TimeSpan(0, 1, 30);
+    public void Execute(ActionContext context) { /* Process context.FolderPath */ }
+}
+```
+
+`IWatchAction` extends `IWinOpsAction`. Watch templates provide `WatchPath` and `WatchInterval`; FileSystem is also a compatible general-purpose watch template. Selected values replace these properties in the copied source without changing the template. Edit them later through **Edit → action** and save to reload the path/interval. These source properties are authoritative; older actions without watch settings still use paths from WinOps.config.
+
+A positive interval checks for changes periodically and runs only when a change is detected. Polling compares existence, immediate child names/types, sizes, and modification times. Zero uses immediate filesystem events with 350 ms burst coalescing. Stopped watches discard pending changes and resume with a fresh baseline. Polling reports created/changed/deleted paths; renames appear as name/existence changes. Inputs still arrive in `context.FolderPath` or `context.FilePath`.
+
+**Edit** lists active action source files, including files needing a compilation fix. **Edit Template** lists templates. Both open code using the editor preference. Template edits affect future copies; action edits affect the running action after a successful reload. Open Action Documentation has been removed; `Actions.md` is still generated and can be opened directly.
 
 ## Templates and action context
 
@@ -202,13 +225,13 @@ Archiving an action releases its triggers even if another action has a compilati
 
 Saving `WinOps.config` or a top-level `Actions\*.cs` file reloads after 650 ms of quiet time. Create/delete/rename and editor replacement saves are supported. Only changed source files are recompiled. A rejected reload retains the previous complete working configuration. Startup errors leave WinOps in the tray so saving a correction can repair it.
 
-Watches cover immediate children, without recursive subfolder monitoring. Filesystem bursts are coalesced for 350 ms per watch; an action receives the most recent event's path/type. A folder action should scan its folder when it needs to account for an entire burst. File watches include editor replace-on-save operations and subsequent recreation of a deleted file. If a watched folder or its parent becomes unavailable, WinOps logs a warning; restore the path and reload. Host-generated logs, state/status/preferences, and Actions.md are excluded from action watches to avoid self-trigger loops.
+Watches cover immediate children, without recursive subfolder monitoring. Zero-interval event watches coalesce bursts for 350 ms; positive-interval watches periodically compare metadata snapshots. A folder action should scan its folder when it needs every change in a burst. File watches support editor replacement and deletion/recreation. Polling continues checking for a removed path to reappear; event-watcher errors are logged and may require restoring the path and reloading. Host-generated logs, state/status/preferences, and Actions.md are excluded to avoid self-trigger loops.
 
 Actions run on a worker thread, one at a time. A trigger arriving while another action runs is skipped with a warning. Action exceptions are logged, a notification appears, and later actions can still run. A source reload does not interrupt an action already running. WinForms UI work inside an action needs its own UI thread.
 
 `WinOps.log` contains **startup, shutdown, warnings, and errors only**. Successful reloads, normal executions, editor opens, and ordinary toggles are silent. Full exception and compiler details go in the log. It rotates at 2 MiB, keeping three prior logs. `WinOps.state.json`, `WinOps.dialogs.json`, and `WinOps.status.json` hold local toggle state, the remembered directory, and the current runtime status; these and logs are excluded from Git.
 
-`Actions.md` is regenerated after a successful reload and lists every available action with its hotkey, mouse combination, watched folder, or watched file. Use the tray's documentation commands to open this guide or that list.
+`Actions.md` is regenerated after a successful reload and lists actions, descriptions, triggers, source watch paths, and intervals. The tray's **Open documentation** command opens this guide; the removed Open Action Documentation command is no longer shown.
 
 Actions are trusted local C# code, not sandboxed scripts. Ordinary exception handling cannot contain process termination, stack overflow, native corruption, or a permanently blocked action. The move action may be unable to move elevated applications. A synced action source folder propagates executable code changes between machines.
 

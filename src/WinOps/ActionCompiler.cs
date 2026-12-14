@@ -63,7 +63,18 @@ public sealed class ActionCompiler
                 throw new InvalidOperationException($"{path}: Description must not be empty.");
             if (!Enum.IsDefined(instance.Category) || !Enum.IsDefined(instance.Input))
                 throw new InvalidOperationException($"{path}: invalid action category or input kind.");
-            var metadata = new ActionMetadata(name, instance.Description.Trim(), instance.Category, instance.Input);
+            WatchSettings? watch = null;
+            if (instance is IWatchAction watcher)
+            {
+                if (!Path.IsPathFullyQualified(Environment.ExpandEnvironmentVariables(watcher.WatchPath)))
+                    throw new InvalidOperationException($"{path}: WatchPath must expand to an absolute path.");
+                if (watcher.WatchInterval < TimeSpan.Zero || watcher.WatchInterval >= TimeSpan.FromHours(1000))
+                    throw new InvalidOperationException($"{path}: WatchInterval must be between zero and 999:59:59.");
+                if (watcher.WatchInterval.Ticks % TimeSpan.TicksPerSecond != 0)
+                    throw new InvalidOperationException($"{path}: WatchInterval must use whole seconds.");
+                watch = new WatchSettings(watcher.WatchPath, watcher.WatchInterval);
+            }
+            var metadata = new ActionMetadata(name, instance.Description.Trim(), instance.Category, instance.Input, watch);
             return new CompiledAction(context, type, Fingerprint(source), metadata);
         }
         catch { context.Unload(); throw; }
@@ -111,8 +122,17 @@ public sealed class PreparedReload : IDisposable
                 }
                 catch (Exception ex) { errors.Add(ex.Message); }
             }
+            result.Bindings = result.Bindings.Select(binding =>
+            {
+                if (binding.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder && result.Actions.TryGetValue(binding.ActionName, out var action) && action.Metadata.Watch is { } settings)
+                    return binding with { Text = settings.Path, Path = Path.GetFullPath(Environment.ExpandEnvironmentVariables(settings.Path)) };
+                return binding;
+            }).ToArray();
+            var watchKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var binding in result.Bindings)
             {
+                if (binding.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder && !watchKeys.Add($"{binding.Kind}:{binding.Path}"))
+                    errors.Add($"Duplicate resolved watch path: {binding.Path}");
                 if (!result.Actions.ContainsKey(binding.ActionName))
                     errors.Add($"Action '{binding.ActionName}' for '{binding.Text}' is missing or invalid. Expected Actions\\{binding.ActionName}.cs (case-sensitive class name).");
                 else if (binding.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)

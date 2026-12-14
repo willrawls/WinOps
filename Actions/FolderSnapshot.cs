@@ -7,11 +7,13 @@ using System.Text;
 using System.Text.Json;
 using WinOps;
 
-public sealed class FolderSnapshot : IWinOpsAction
+public sealed class FolderSnapshot : IWatchAction
 {
     public string Description => "Create or refresh a JSON inventory of a folder's immediate children, including file sizes and UTC modification times. Reports are saved under Documents/WinOps/Reports; source files are unchanged.";
     public ActionCategory Category => ActionCategory.FileSystem;
     public ActionInputKind Input => ActionInputKind.Folder;
+    public string WatchPath => @"%USERPROFILE%\Documents\WinOps\Inbox";
+    public TimeSpan WatchInterval => TimeSpan.Zero;
 
     public void Execute(ActionContext context)
     {
