@@ -1,3 +1,5 @@
+// A conservative list of likely shortcut conflicts, not evidence that an application currently owns a binding.
+// Availability messages must preserve that distinction.
 namespace WinOps;
 
 /// <summary>Known shortcut risks, not an inventory of bindings in running applications.</summary>

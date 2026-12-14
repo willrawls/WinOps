@@ -1,3 +1,4 @@
+# Create missing sample data directories/files without replacing existing user notes or reports.
 param([string]$DataDirectory = (Join-Path $env:USERPROFILE 'Documents\WinOps'))
 $ErrorActionPreference = 'Stop'
 foreach ($folder in @($DataDirectory, (Join-Path $DataDirectory 'Inbox'), (Join-Path $DataDirectory 'Reports'))) {

@@ -1,3 +1,5 @@
+// Writes only startup, shutdown, warnings and errors beside the executable, with bounded rotation.
+// Normal reloads and successful actions stay quiet.
 using System.Text;
 
 namespace WinOps;

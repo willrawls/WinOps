@@ -12,7 +12,9 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Supplies UIAutomationClient references. UI remains WinForms; desktop scanning runs on an MTA worker. -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+    <!-- Roslyn is shipped with the app so action compilation does not require an installed SDK. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
     <EmbeddedResource Include="Assets/*.ico" />
   </ItemGroup>

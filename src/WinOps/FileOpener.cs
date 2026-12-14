@@ -1,3 +1,5 @@
+// Selects the registered Markdown handler or preferred text editor, then launches it with structured arguments.
+// Only Notepad-family windows receive mouse-monitor placement.
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -9,6 +11,7 @@ public sealed record FileOpenPlan(string Program, string? Argument, bool UseShel
 
 public static class FileOpener
 {
+    // Keep editor selection pure and injectable so preference behavior can be checked without opening user files.
     public static FileOpenPlan Resolve(string path, bool directory, Func<string, string?> findApplication, Func<string, bool> hasAssociation)
     {
         if (directory) return new(path, null, true);
@@ -21,6 +24,7 @@ public static class FileOpener
         return new(findApplication("notepad++.exe") ?? "notepad.exe", path, false);
     }
 
+    // Capture the mouse monitor before launching: it may move while the editor initializes.
     public static void Open(string path, Action<string>? warning = null)
     {
         var plan = Resolve(path, Directory.Exists(path), FindApplication, HasAssociation);
@@ -34,6 +38,7 @@ public static class FileOpener
         if (before != null) _ = EditorPlacement.FollowOpen(path, target, before, warning);
     }
 
+    // Honor Windows App Paths, then PATH and common installation directories; do not assume Notepad++ is installed.
     public static string? FindApplication(string executable)
     {
         foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })

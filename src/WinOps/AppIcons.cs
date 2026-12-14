@@ -1,3 +1,4 @@
+// Loads independent icon copies from embedded resources so tray/dialog lifetimes do not depend on an open resource stream.
 namespace WinOps;
 
 public static class AppIcons

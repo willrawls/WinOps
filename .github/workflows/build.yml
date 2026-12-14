@@ -10,3 +10,10 @@ jobs:
           dotnet-version: '11.0.x'
       - run: dotnet build src/WinOps/WinOps.csproj -c Release -p:RestoreLockedMode=true
       - run: dotnet run --project tests/WinOps.Tests/WinOps.Tests.csproj -c Release -- --ui
+      # Rendered dialog images allow visual review without executing quarantined local binaries.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dialog-previews
+          path: tests/WinOps.Tests/bin/Release/net11.0-windows/ui/*.png
+          if-no-files-found: ignore

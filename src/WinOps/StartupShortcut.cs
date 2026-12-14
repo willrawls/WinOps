@@ -1,3 +1,5 @@
+// Manages the current user Startup shortcut with the executable directory as its working directory.
+// This does not install a service or require machine-wide startup privileges.
 using System.Runtime.InteropServices;
 
 namespace WinOps;
@@ -6,6 +8,7 @@ public static class StartupShortcut
 {
     public static string ShortcutPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "WinOps.lnk");
 
+    // Quote the executable through shortcut properties, not a shell command; keep the install path portable within the local project.
     public static void Install()
     {
         var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot determine WinOps executable path.");

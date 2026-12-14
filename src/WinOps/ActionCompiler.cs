@@ -1,3 +1,5 @@
+// Compiles one independent action into a collectible assembly, validates its contract, and prepares atomic reload snapshots.
+// Rejected reloads must leave the last working assemblies and bindings active.
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
@@ -30,8 +32,10 @@ public sealed class ActionCompiler
         .Split(Path.PathSeparator).Append(typeof(IWinOpsAction).Assembly.Location)
         .Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray());
 
+    // Detect source changes using content rather than timestamps, which can be unreliable during editor replacement saves.
     public static string Fingerprint(string source) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
 
+    // Compile and inspect in isolation; publish the new assembly only after every contract check succeeds.
     public CompiledAction Compile(string path, string source)
     {
         var name = Path.GetFileNameWithoutExtension(path);
@@ -96,6 +100,7 @@ public sealed class PreparedReload : IDisposable
     public int ChangedCount => _created.Count;
     private bool _committed;
 
+    // Build a candidate snapshot off the UI thread. Collect all file/config errors so the user can fix them together.
     public static PreparedReload Prepare(string directory, IReadOnlyDictionary<string, CompiledAction> current)
     {
         var result = new PreparedReload();
@@ -153,6 +158,7 @@ public sealed class PreparedReload : IDisposable
         catch { result.Dispose(); throw; }
     }
 
+    // Transfer ownership of new assemblies, then release only versions absent from the committed snapshot.
     public void Commit(IReadOnlyDictionary<string, CompiledAction> previous)
     {
         _committed = true;

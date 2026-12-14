@@ -1,3 +1,5 @@
+// Builds keyboard, mouse and watch bindings without changing disk until Create succeeds.
+// Availability reads the one-shot startup scan; dialog opening and key edits never initiate UI Automation.
 namespace WinOps;
 
 public sealed class NewTriggerDialog : Form
@@ -7,15 +9,14 @@ public sealed class NewTriggerDialog : Form
     private readonly Action<IReadOnlyList<Binding>> _validate;
     private readonly Action<Exception>? _reportError;
     private readonly Func<Binding, KeyAvailability> _checkAvailability;
-    private int _availabilityVersion;
+    private Binding? _availabilityCandidate;
+    private KeyAvailability? _baseAvailability;
+    private readonly System.Windows.Forms.Timer _scanProgress = new() { Interval = 1000 };
+    private readonly Label _scanStatus = new() { Name = "StartupScanStatus", AutoSize = true, MaximumSize = new Size(1100, 0) };
     private readonly DialogPreferences _preferences;
     private readonly string _initialTemplate;
     private readonly ToolTip _tooltips = new();
-    private readonly CheckBox _ctrl = new() { Name = "CtrlModifier", Text = "Ctrl", AutoSize = true, Checked = true };
-    private readonly CheckBox _shift = new() { Name = "ShiftModifier", Text = "Shift", AutoSize = true };
-    private readonly CheckBox _alt = new() { Name = "AltModifier", Text = "Alt", AutoSize = true, Checked = true };
-    private readonly CheckBox _win = new() { Name = "WinModifier", Text = "Win", AutoSize = true };
-    private readonly ComboBox _key = new() { Name = "Key", DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+    private readonly ShortcutKeyboard _keyboard = new();
     private readonly ComboBox _mouse = new() { Name = "MouseButton", DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
     private readonly TextBox _path = new() { Name = "WatchPath", Dock = DockStyle.Fill };
     private readonly ComboBox _action = new() { Name = "Action", DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
@@ -59,21 +60,7 @@ public sealed class NewTriggerDialog : Form
         table.Controls.Add(new Label { Text = IsWatch ? "Choose the watched path, enter an action name, and select a C# watch template." : "Choose a trigger and an existing action, or create an action from a C# template.", AutoSize = true, MaximumSize = new Size(1000, 0) });
         if (kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse)
         {
-            var modifiers = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top };
-            modifiers.Controls.AddRange([_ctrl, _shift, _alt, _win]);
-            table.Controls.Add(modifiers);
-            var keys = Enumerable.Range('A', 26).Select(i => ((char)i).ToString())
-                .Concat(Enumerable.Range(0, 10).Select(i => i.ToString()))
-                .Concat(Enumerable.Range(1, 24).Where(i => i != 12).Select(i => "F" + i))
-                .Concat(new[] { "Equals", "Minus", "Space", "Tab", "Enter", "Escape", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "Left", "Right", "Up", "Down", "Comma", "Period", "Slash", "Backslash", "Semicolon", "Quote", "Backtick", "LeftBracket", "RightBracket" })
-                .Concat(Enumerable.Range(0, 10).Select(i => "Numpad" + i));
-            if (kind == TriggerKind.HotkeyMouse) _key.Items.Add("(No held key)");
-            _key.Items.AddRange(keys.Cast<object>().ToArray());
-            _key.SelectedIndex = 0;
-            var keyRow = Row("Key", _key);
-            keyRow.Controls.OfType<Label>().Single().Name = "KeyLabel";
-            table.Controls.Add(keyRow);
-            if (kind == TriggerKind.HotkeyMouse) _tooltips.SetToolTip(_key, "Optional: hold this key along with the modifiers while clicking, or choose (No held key).");
+            table.Controls.Add(_keyboard);
             if (kind == TriggerKind.HotkeyMouse)
             {
                 _mouse.Items.AddRange(MouseGesture.Buttons); _mouse.SelectedIndex = 0;
@@ -95,9 +82,10 @@ public sealed class NewTriggerDialog : Form
             {
                 Name = "AvailabilityScope", AutoSize = true, MaximumSize = new Size(ClientSize.Width - 64, 0),
                 Text = kind == TriggerKind.Hotkey
-                    ? "Checks WinOps, Windows, live menus, UI Automation and common shortcuts. Undetectable application usage remains unverified."
-                    : "Checks WinOps, Windows, live menus, UI Automation and common shortcuts for the held key. External mouse usage remains unverified."
+                    ? "Checks WinOps, Windows, native menus, common shortcuts and the startup scan snapshot. Undetected application usage remains unverified."
+                    : "Checks WinOps, Windows, native menus, common shortcuts and the startup snapshot. External mouse usage remains unverified."
             });
+        if (!IsWatch) table.Controls.Add(_scanStatus);
         if (!IsWatch) _action.Items.AddRange(Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs").Select(Path.GetFileNameWithoutExtension).Order().Cast<object>().ToArray());
         _action.Items.Add("New Action…");
         _action.SelectedIndex = 0;
@@ -132,8 +120,7 @@ public sealed class NewTriggerDialog : Form
         _create.Click += (_, _) => Save(); buttons.Controls.AddRange([cancel, _create]); outer.Controls.Add(buttons, 0, 1);
         AcceptButton = _create; CancelButton = cancel;
         _action.SelectedIndexChanged += (_, _) => UpdateNewAction();
-        foreach (var box in new[] { _ctrl, _shift, _alt, _win }) box.CheckedChanged += (_, _) => UpdatePreview();
-        _key.SelectedIndexChanged += (_, _) => UpdatePreview();
+        _keyboard.SelectionChanged += UpdatePreview;
         _mouse.SelectedIndexChanged += (_, _) => UpdatePreview();
         _path.TextChanged += (_, _) => { if (!_settingTemplateDefaults) _watchPathEdited = true; UpdatePreview(); };
         _template.TextChanged += (_, _) =>
@@ -148,6 +135,9 @@ public sealed class NewTriggerDialog : Form
         UpdateNewAction(); UpdatePreview();
         if (IsWatch) LoadWatchDefaults();
         Activated += (_, _) => { _ = UpdateAvailability(); };
+        // Refresh only in-memory progress/results. A timer tick must never launch or repeat UI Automation calls.
+        _scanProgress.Tick += (_, _) => RefreshAvailabilityFromSnapshot();
+        Shown += (_, _) => { if (!IsWatch) _scanProgress.Start(); };
     }
 
     public static string DisplayName(TriggerKind kind) => kind switch
@@ -167,14 +157,10 @@ public sealed class NewTriggerDialog : Form
     }
 
     private void UpdateNewAction() => _newAction.Enabled = _action.SelectedIndex == _action.Items.Count - 1;
+    // Read canonical names from the virtual keyboard; punctuation glyphs remain display-only.
     private string GestureText()
     {
-        var parts = new List<string>();
-        if (_ctrl.Checked) parts.Add("Ctrl"); if (_shift.Checked) parts.Add("Shift");
-        if (_alt.Checked) parts.Add("Alt"); if (_win.Checked) parts.Add("Win");
-        if (_key.SelectedItem is string key && key != "(No held key)") parts.Add(key);
-        if (_kind == TriggerKind.HotkeyMouse) parts.Add((string)_mouse.SelectedItem!);
-        return string.Join('+', parts);
+        return _keyboard.GestureText + (_kind == TriggerKind.HotkeyMouse ? "+" + (string)_mouse.SelectedItem! : "");
     }
     private void UpdatePreview()
     {
@@ -182,27 +168,35 @@ public sealed class NewTriggerDialog : Form
         _tooltips.SetToolTip(_path, _path.Text);
         _ = UpdateAvailability();
     }
-    private async Task<bool> UpdateAvailability()
+    // Recheck immediate mappings/registration on edit or save, then merge the in-memory startup snapshot.
+    private bool UpdateAvailability()
     {
         if (IsWatch) { _create.Enabled = _templateValid; return _templateValid; }
-        var version = ++_availabilityVersion;
-        KeyAvailability result;
+        _availabilityCandidate = null;
         try
         {
             var prefix = _kind == TriggerKind.HotkeyMouse ? "HotkeyMouse:" : "";
             var candidate = Configuration.Parse(prefix + GestureText() + "=AvailabilityCheck").Single();
-            result = _checkAvailability(candidate);
-            if (result.Available || result.IsLikely)
-            {
-                ShowAvailability(result.IsLikely ? result : new(true, "Checking application shortcuts…", "UI Automation is checking exposed shortcuts. Unexposed shortcuts remain unverified."), checking: true);
-                result = await KeyAvailability.WithAutomationAsync(candidate, result);
-                if (IsDisposed || version != _availabilityVersion) return false;
-            }
+            _baseAvailability = _checkAvailability(candidate);
+            _availabilityCandidate = candidate;
         }
-        catch (Exception ex) { result = new(false, "Choose a valid key combination", ex.Message); }
-        if (IsDisposed || version != _availabilityVersion) return false;
+        catch (Exception ex) { _baseAvailability = new(false, "Choose a valid key combination", ex.Message); }
+        RefreshAvailabilityFromSnapshot();
+        return _create.Enabled;
+    }
+    // Update late scan discoveries without contacting external applications from the UI timer.
+    private void RefreshAvailabilityFromSnapshot()
+    {
+        if (IsDisposed || IsWatch || _baseAvailability == null) return;
+        var result = _baseAvailability;
+        if ((result.Available || result.IsLikely) && _availabilityCandidate is { } candidate)
+        {
+            var snapshot = AutomationShortcuts.Snapshot(candidate);
+            result = snapshot.Usage == null ? result with { Details = result.Details + " " + snapshot.Details }
+                : new(false, "Shortcut exposed by a running application (UI Automation)", snapshot.Usage + ". " + snapshot.Details);
+        }
+        _scanStatus.Text = AutomationShortcuts.Status;
         ShowAvailability(result);
-        return result.Available;
     }
     private void ShowAvailability(KeyAvailability result, bool checking = false)
     {
@@ -212,6 +206,7 @@ public sealed class NewTriggerDialog : Form
         _tooltips.SetToolTip(_availability, result.Details);
         _create.Enabled = result.Available && !checking;
     }
+    // Compile template metadata and load interval/path defaults without overwriting a path the user already edited.
     private void LoadWatchDefaults()
     {
         try
@@ -241,11 +236,12 @@ public sealed class NewTriggerDialog : Form
             if (browser.ShowDialog(this) == DialogResult.OK) { _path.Text = browser.FileName; RememberDirectory(Path.GetDirectoryName(browser.FileName)!); }
         }
     }
-    private async void Save()
+    // Revalidate immediately before the service commits, then let the source watcher activate the new binding.
+    private void Save()
     {
         try
         {
-            if (!await UpdateAvailability()) return;
+            if (!UpdateAvailability()) return;
             var newAction = _newAction.Enabled;
             var name = newAction ? _name.Text.Trim() : (string)_action.SelectedItem!;
             var prefix = _kind switch { TriggerKind.HotkeyMouse => "HotkeyMouse:", TriggerKind.WatchFolder => "WatchFolder:", TriggerKind.WatchFile => "WatchFile:", _ => "" };
@@ -272,7 +268,7 @@ public sealed class NewTriggerDialog : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _tooltips.Dispose(); _templateDelay.Stop(); _templateDelay.Dispose(); }
+        if (disposing) { _tooltips.Dispose(); _templateDelay.Stop(); _templateDelay.Dispose(); _scanProgress.Stop(); _scanProgress.Dispose(); }
         base.Dispose(disposing);
     }
 }

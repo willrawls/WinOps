@@ -1,15 +1,20 @@
+// Renders the human-readable action catalog from successfully loaded metadata.
+// It does not execute actions or re-read metadata getters while writing documentation.
 using System.Text;
 
 namespace WinOps;
 
 public static class ActionDocumentation
 {
+    // Use cached metadata and resolved binding paths; this document represents the last successful reload.
     public static string Render(IEnumerable<string> actions, IReadOnlyList<Binding> bindings)
         => Render(actions.Select(name => new ActionMetadata(name, "", ActionCategory.Common, ActionInputKind.None)), bindings);
 
+    // Use cached metadata and resolved binding paths; this document represents the last successful reload.
     public static string Render(IEnumerable<ActionMetadata> actions, IReadOnlyList<Binding> bindings)
     {
         var text = new StringBuilder("# WinOps actions\n\n");
+        text.Append("## TL;DR\n\nUse **Run Action** to run an action, **Edit Action** to edit its source, and **New** to create triggers. Save action source to compile/reload; failures go to WinOps.log. The QWERTY selector accepts one regular key plus any supported modifiers; Clear removes the regular key. The slow UI Automation scan runs once at startup; missing shortcut information remains unverified. See [README.md](README.md) for the programmer API and full instructions.\n\n");
         text.Append("Generated from the last successfully loaded configuration and action files.\n\n");
         text.Append("The tray's **Run Action** submenu lists every loaded action, including unbound ones. Click an action to run it; actions requiring a path open a file/folder input dialog with Browse. Descriptions below come from each action's read-only `Description` property.\n\n");
         text.Append("WinOps runs in the system tray and optionally starts at sign-in. Right-click for **New → Hotkey**, **Hotkey+Mouse**, **Watch Folder**, or **Watch File**. ");
@@ -39,9 +44,11 @@ public static class ActionDocumentation
         return text.ToString();
     }
 
+    // Avoid watcher churn when the text is unchanged; replace the destination atomically when it changes.
     public static void Write(string directory, IEnumerable<string> actions, IReadOnlyList<Binding> bindings)
         => Write(directory, actions.Select(name => new ActionMetadata(name, "", ActionCategory.Common, ActionInputKind.None)), bindings);
 
+    // Avoid watcher churn when the text is unchanged; replace the destination atomically when it changes.
     public static void Write(string directory, IEnumerable<ActionMetadata> actions, IReadOnlyList<Binding> bindings)
     {
         var path = Path.Combine(directory, "Actions.md");

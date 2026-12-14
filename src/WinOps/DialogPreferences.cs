@@ -1,3 +1,5 @@
+// Persists the last browsing directory separately from executable configuration and action data.
+// Missing or corrupt preferences fall back to Documents/WinOps.
 using System.Text;
 using System.Text.Json;
 
@@ -7,6 +9,7 @@ public sealed class DialogPreferences(string directory, Action<Exception>? repor
 {
     private sealed record Settings(string LastDirectory);
     private string SettingsPath => Path.Combine(directory, "WinOps.dialogs.json");
+    // Create the initial browsing directory when needed; stale selections should not strand a file dialog.
     public string CurrentDirectory()
     {
         try
@@ -23,6 +26,7 @@ public sealed class DialogPreferences(string directory, Action<Exception>? repor
         return fallback;
     }
 
+    // Store only an existing absolute directory, using a temporary file to avoid partial JSON.
     public void RememberDirectory(string path)
     {
         path = Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));

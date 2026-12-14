@@ -1,3 +1,5 @@
+// Provides CLI validation/startup commands and the normal single-instance tray entry point.
+// Errors go through the same local log used by interactive execution.
 namespace WinOps;
 
 internal static class Program

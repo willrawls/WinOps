@@ -1,3 +1,5 @@
+// Contains ordinary action failures and serializes execution.
+// Busy or stopped triggers are discarded instead of building an unbounded work queue.
 namespace WinOps;
 
 public sealed class ActionRunner(LogFile log, Action<string> reportError)
@@ -5,9 +7,11 @@ public sealed class ActionRunner(LogFile log, Action<string> reportError)
     private int _busy;
     public bool IsBusy => Volatile.Read(ref _busy) != 0;
 
+    // Gate execution before queuing and again on the worker, so Stop invalidates pending dispatch.
     public async Task<bool> RunAsync(string name, CompiledAction action, nint foregroundWindow)
         => await RunAsync(name, action, new ActionContext(foregroundWindow, message => System.Diagnostics.Trace.WriteLine(message)));
 
+    // Gate execution before queuing and again on the worker, so Stop invalidates pending dispatch.
     public async Task<bool> RunAsync(string name, CompiledAction action, ActionContext context, Func<bool>? canExecute = null)
     {
         if (canExecute != null && !canExecute()) return false;

@@ -1,3 +1,4 @@
+# Generate the sunny-window vector/raster icon assets at the sizes required by tray, dialogs and Explorer.
 param([string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing.Common

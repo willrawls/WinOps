@@ -1,3 +1,5 @@
+// Correlates new or reused editor windows with the requested file before moving them.
+// A bounded wait avoids moving an unrelated editor when a launch reuses another process.
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -29,6 +31,7 @@ public static class EditorPlacement
         return windows;
     }
 
+    // Wait for a title/handle match, favoring new or foreground windows; retry placement after geometry restoration.
     public static async Task FollowOpen(string path, Rectangle target, IReadOnlyDictionary<nint, string> before, Action<string>? warning)
     {
         try
@@ -57,11 +60,13 @@ public static class EditorPlacement
         catch (Exception ex) { warning?.Invoke($"Could not place the editor window: {ex.Message}"); }
     }
 
+    // Center the normal rectangle within a working area, including monitors with negative desktop coordinates.
     public static Rectangle Fit(Rectangle window, Rectangle target) => new(
         target.Left + (target.Width - Math.Min(window.Width, target.Width)) / 2,
         target.Top + (target.Height - Math.Min(window.Height, target.Height)) / 2,
         Math.Min(window.Width, target.Width), Math.Min(window.Height, target.Height));
 
+    // Preserve maximization and clamp normal bounds to the captured monitor working area.
     public static void Move(nint window, Rectangle target)
     {
         if (!GetWindowRect(window, out var current)) return;

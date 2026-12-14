@@ -1,3 +1,5 @@
+// Checks source rewriting and polling baselines, including no replay after Stop.
+// Run in Windows CI; do not retry a locally quarantined executable or change security settings.
 using System.Collections.Concurrent;
 using System.Text;
 using WinOps;

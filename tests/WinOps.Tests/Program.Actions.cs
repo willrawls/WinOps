@@ -1,3 +1,5 @@
+// Exercises action metadata, declared inputs and manual execution against dedicated test data.
+// Run in Windows CI; do not retry a locally quarantined executable or change security settings.
 using System.Drawing;
 using System.Reflection;
 using System.Runtime.InteropServices;

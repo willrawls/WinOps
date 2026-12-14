@@ -1,3 +1,5 @@
+// Remembers the most recently active external application for manual window actions.
+// Tray menus and WinOps input dialogs must not replace the intended target window.
 using System.Runtime.InteropServices;
 using System.Text;
 

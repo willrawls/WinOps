@@ -1,8 +1,11 @@
+// Resolves the active action set and archive membership.
+// Disabled files are ignored before parsing their bindings, so even malformed archived code cannot prevent startup.
 namespace WinOps;
 
 public static class ActionFiles
 {
     // Only direct children of Actions are executable sources. Disabled contents are never read or compiled.
+    // An active top-level file wins over an archived copy with the same action name.
     public static HashSet<string> DisabledNames(string directory, string? additionalActiveName = null)
     {
         var actions = Path.Combine(directory, "Actions");
@@ -23,6 +26,7 @@ public static class ActionFiles
         return names;
     }
 
+    // Remove archived-action lines before parsing, retaining the original config file unchanged.
     public static IReadOnlyList<Binding> ReadBindings(string directory, string content, string? additionalActiveName = null)
     {
         var disabled = DisabledNames(directory, additionalActiveName);

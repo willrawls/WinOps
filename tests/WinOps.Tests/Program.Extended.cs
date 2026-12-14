@@ -1,3 +1,5 @@
+// Covers trigger creation, watcher lifecycle and tray dispatch using isolated temporary files.
+// Run in Windows CI; do not retry a locally quarantined executable or change security settings.
 using System.Collections.Concurrent;
 using System.Drawing;
 using System.Text;
@@ -192,31 +194,27 @@ internal static partial class Program
             ((ComboBox)dialog.Controls.Find("TemplatePath", true).Single()).Text = Path.Combine(root, "Templates", kind switch { TriggerKind.WatchFolder => "WatchFolder.cs", TriggerKind.WatchFile => "WatchFile.cs", _ => "Example.cs" });
             if (kind == TriggerKind.Hotkey)
             {
-                var key = (ComboBox)dialog.Controls.Find("Key", true).Single();
-                var label = (Label)dialog.Controls.Find("KeyLabel", true).Single();
+                var key = (ShortcutKeyboard)dialog.Controls.Find("ShortcutKeyboard", true).Single();
                 var status = (Label)dialog.Controls.Find("KeyAvailability", true).Single();
                 var create = (Button)dialog.Controls.Find("CreateTrigger", true).Single();
-                Equal(label.Text, "Key");
-                if (label.RectangleToScreen(label.ClientRectangle).Right > key.RectangleToScreen(key.ClientRectangle).Left)
-                    throw new Exception("Key label is not to the left of its dropdown.");
                 var altModifier = (CheckBox)dialog.Controls.Find("AltModifier", true).Single();
                 using (var occupied = new HotkeyWindow())
                 {
                     occupied.Apply(Configuration.Parse("Ctrl+Equals=OtherApplication"));
-                    altModifier.Checked = false; key.SelectedItem = "Equals"; Application.DoEvents();
+                    altModifier.Checked = false; key.SelectedKey = "Equals"; Application.DoEvents();
                     Equal(status.BackColor, Color.Pink); Equal(status.ForeColor, Color.White); Equal(create.Enabled, false);
                 }
                 // Global registration alone does not clear a common shortcut risk.
                 altModifier.Checked = true; altModifier.Checked = false;
                 Equal(create.Enabled, false); Equal(status.BackColor, Color.Pink);
                 altModifier.Checked = true;
-                key.SelectedItem = "F24"; Application.DoEvents();
+                key.SelectedKey = "F24"; Application.DoEvents();
                 Contains(status.Text, "Already mapped"); Equal(status.ForeColor, Color.White); Equal(status.BackColor, Color.Pink); Equal(create.Enabled, false);
                 using (var conflict = new Bitmap(dialog.Width, dialog.Height))
                 {
                     dialog.DrawToBitmap(conflict, new Rectangle(Point.Empty, dialog.Size)); conflict.Save(Path.Combine(output, "HotkeyMapped.png"));
                 }
-                key.SelectedItem = "F23"; Application.DoEvents();
+                key.SelectedKey = "F23"; Application.DoEvents();
                 PumpUntil(() => !status.Text.StartsWith("Checking"));
                 Equal(status.Text, "No conflict found; application usage unverified"); Equal(status.ForeColor, Color.Yellow); Equal(status.BackColor, Color.Blue); Equal(create.Enabled, true);
                 var ctrl = (CheckBox)dialog.Controls.Find("CtrlModifier", true).Single();

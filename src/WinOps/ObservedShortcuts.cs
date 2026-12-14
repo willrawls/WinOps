@@ -1,3 +1,5 @@
+// Reads accelerator labels from live native menus.
+// Menu text is actual advertised application metadata, but custom or localized menus can still leave usage unverified.
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -23,6 +25,7 @@ public static class ObservedShortcuts
         return found;
     }
 
+    // Bound recursive menu traversal to avoid malformed or unexpectedly deep application menus.
     public static string? FindInMenu(nint menu, Hotkey key)
     {
         var remaining = 10000;

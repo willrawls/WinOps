@@ -1,9 +1,12 @@
+// Maps declared action inputs to a wide file/folder prompt.
+// Paths are validated before dispatch; canceling produces no action execution.
 namespace WinOps;
 
 public sealed record ActionPathInput(string? FolderPath = null, string? FilePath = null);
 
 public static class ActionInputs
 {
+    // Determine whether a trigger already supplied the input declared by action metadata.
     public static bool IsSatisfied(ActionInputKind input, ActionContext context) => input switch
     {
         ActionInputKind.None => true,
@@ -13,6 +16,7 @@ public static class ActionInputs
         _ => false
     };
 
+    // Copy the selected absolute path into a new context, preserving the original trigger/window information.
     public static ActionContext Apply(ActionContext context, ActionPathInput input)
         => context with { FolderPath = input.FolderPath, FilePath = input.FilePath };
 }
@@ -79,6 +83,7 @@ public sealed class ActionInputDialog : Form
             if (dialog.ShowDialog(this) == DialogResult.OK) _path.Text = dialog.FileName;
         }
     }
+    // Validate the typed path and remember its directory only after successful user acceptance.
     private void AcceptPath()
     {
         try

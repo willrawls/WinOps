@@ -1,3 +1,5 @@
+// Validates and compiles a prospective binding/action before committing it.
+// Existing user source/configuration must survive failures and concurrent editor changes.
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
@@ -8,6 +10,7 @@ namespace WinOps;
 
 public static class NewTriggerService
 {
+    // Create source only after validation; if config replacement fails, remove only the exact new file created by this call.
     public static string? Add(string directory, Binding binding, string? newActionName, string? templatePath,
         Action<IReadOnlyList<Binding>>? validateTriggers = null, WatchCreationSettings? watchSettings = null)
     {
@@ -87,6 +90,7 @@ public static class NewTriggerService
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
+    // Rename the public class and its constructor structurally, leaving strings and unrelated identifiers alone.
     public static string RenameTemplate(string source, string actionName)
     {
         var tree = CSharpSyntaxTree.ParseText(source);

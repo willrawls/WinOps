@@ -1,3 +1,5 @@
+// Runs independent contract/configuration scenarios and reports the final pass/fail count.
+// Run in Windows CI; do not retry a locally quarantined executable or change security settings.
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -67,6 +69,7 @@ internal static partial class Program
                 Equal(MoveToOtherMonitor.MapRectangle(new Rectangle(-500, -500, 4000, 3000), new Rectangle(0, 0, 1920, 1080), new Rectangle(1920, 0, 1280, 720), 1), new Rectangle(1920, 0, 1280, 720)));
             Check("Actual global hotkey conflict and rollback", TestRegistration);
             AutomationChecks();
+            KeyboardChecks(args);
             ExtendedChecks(args);
             ActionChecks(args);
             DisabledChecks(args);

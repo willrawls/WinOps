@@ -1,3 +1,5 @@
+// Uses dedicated windows/editor instances; never closes arbitrary user editor windows.
+// Run in Windows CI; do not retry a locally quarantined executable or change security settings.
 using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;

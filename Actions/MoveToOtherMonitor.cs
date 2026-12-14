@@ -1,23 +1,27 @@
+// Action source: the public class name must match this filename. The host constructs a fresh instance per invocation and catches ordinary execution exceptions.
 // Created from Templates/Mouse.cs. Window movement is this action's only operation.
-using System;
+using System; // Basic CLR types and time values.
 using System.Collections.Generic;
-using System.ComponentModel;
+using System.ComponentModel; // Win32Exception preserves useful native error information.
 using System.Diagnostics;
 using System.Drawing;
-using System.IO;
+using System.IO; // Use absolute paths and explicit UTF-8 for persistent files.
 using System.Linq;
-using System.Runtime.InteropServices;
-using System.Text;
+using System.Runtime.InteropServices; // Declare only the native APIs this action actually uses.
+using System.Text; // Encoding.UTF8 and efficient string construction.
 using System.Text.Json;
 using System.Threading;
-using System.Threading.Tasks;
-using System.Windows.Forms;
-using WinOps;
+using System.Threading.Tasks; // Available for finite helper work; do not make Execute async void.
+using System.Windows.Forms; // Desktop geometry/input helpers; Execute itself has no UI message loop.
+using WinOps; // The shared action contract and host-provided context services.
 
 public sealed class MoveToOtherMonitor : IWinOpsAction
 {
+    // Cached for Run Action tooltips and Actions.md; keep this getter side-effect free.
     public string Description => "Move the foreground window to the next monitor, preserving maximized state and fitting its restored size to the destination working area.";
+    // Descriptive metadata; it does not limit which APIs the action can call.
     public ActionCategory Category => ActionCategory.Window;
+    // Execute runs on the serialized worker. Use context.CopyText for STA clipboard work.
     public void Execute(ActionContext context)
     {
         var window = context.ForegroundWindow;

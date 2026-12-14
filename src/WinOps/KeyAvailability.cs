@@ -1,3 +1,5 @@
+// Combines WinOps mappings, native registration probes, advertised shortcuts, common risks and the startup UIA snapshot.
+// No negative result proves that all private application shortcuts are unused.
 using System.Text;
 
 namespace WinOps;
@@ -19,6 +21,7 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
         return result with { Details = result.Details + " " + automation.Details };
     }
 
+    // Probe and immediately release native registrations; never keep a key reserved merely for a dialog preview.
     public static KeyAvailability Check(string directory, Binding candidate, IReadOnlyList<Binding>? activeBindings = null)
     {
         try
@@ -56,6 +59,7 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
     private static KeyAvailability Likely(string command) => new(false, "Likely in use — common shortcut",
         command + ". This is a common-shortcut list match, not a confirmed binding in a running application. Choose a less common combination. Other application usage remains unverified.", IsLikely: true);
 
+    // A mouse held-key prefix can overlap a keyboard hotkey; a modifier-only mouse binding overlaps any held key for that same mouse button.
     private static bool Conflicts(Binding first, Binding second)
     {
         if (first.Kind != second.Kind)

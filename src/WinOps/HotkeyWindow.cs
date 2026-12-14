@@ -1,3 +1,5 @@
+// Owns an invisible message-only HWND and its exclusive Windows hotkey registrations.
+// Registration batches are transactional: partial success is rolled back on failure.
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
@@ -13,6 +15,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
 
     public HotkeyWindow() => CreateHandle(new CreateParams { Caption = "WinOps.Hotkeys", Parent = new nint(-3) });
 
+    // Reuse unchanged registrations; release newly acquired IDs if any requested key fails.
     public void Apply(IReadOnlyList<Binding> bindings)
     {
         var next = new Dictionary<Hotkey, (int Id, Binding Binding)>();
@@ -47,6 +50,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
         _registered = next;
     }
 
+    // Avoid active and partially registered IDs when the finite Windows hotkey ID range wraps.
     private int NextId(List<int> added)
     {
         for (var i = 0; i < 0xBFFF; i++)
@@ -58,6 +62,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
         throw new InvalidOperationException("Hotkey identifier space exhausted.");
     }
 
+    // WM_HOTKEY delivers an ID, not a callback pointer. Resolve it against the committed binding table.
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x0010) { CloseRequested?.Invoke(); return; }

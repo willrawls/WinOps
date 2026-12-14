@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Reuse the real host contracts/compiler; scenarios create their own temporary data and helper windows. -->
     <ProjectReference Include="../../src/WinOps/WinOps.csproj" />
     <Compile Include="../../Actions/MoveToOtherMonitor.cs" Link="MoveToOtherMonitor.cs" />
     <None Include="../../Actions/*.cs" Link="Actions/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

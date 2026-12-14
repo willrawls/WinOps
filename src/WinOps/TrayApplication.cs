@@ -1,3 +1,5 @@
+// Owns tray UI, source watching, dispatch and reload coordination.
+// Native triggers and background compilation hand work back to the UI dispatcher before changing controls.
 using System.Text.Json;
 
 namespace WinOps;
@@ -90,8 +92,11 @@ public sealed class TrayApplication : ApplicationContext
         _watcher.Error += (_, e) => { log.Error("Source/config watcher error; retrying reload.", e.GetException()); Post(RequestReload); };
         _watcher.EnableRaisingEvents = true;
         UpdateStatus(); RequestReload();
+        // Start only here, once per process. Reloads and dialogs merely read the accumulated snapshot.
+        AutomationShortcuts.Start();
     }
 
+    // Capture trigger input/window identity and check both snapshot version and execution epoch before dispatch.
     private void Dispatch(Binding binding, TriggerEvent trigger, int version)
     {
         var epoch = trigger.Epoch ?? _execution.Epoch;
@@ -110,6 +115,7 @@ public sealed class TrayApplication : ApplicationContext
         });
     }
 
+    // Rebuild display entries from cached metadata; shortcut text is informational and registers no extra keys.
     private void RefreshActionsMenu()
     {
         while (_actionsMenu.DropDownItems.Count != 0)
@@ -137,6 +143,7 @@ public sealed class TrayApplication : ApplicationContext
         if (_actionsMenu.DropDownItems.Count == 0) _actionsMenu.DropDownItems.Add(new ToolStripMenuItem("No actions loaded") { Enabled = false });
     }
 
+    // List editable top-level files independently of compilation success so broken source remains repairable.
     private void RefreshEditors()
     {
         Populate(_editMenu, Path.Combine(_directory, "Actions"));
@@ -155,6 +162,7 @@ public sealed class TrayApplication : ApplicationContext
         }
     }
 
+    // Prompt only when metadata requires input; watches must supply their paths without interactive dialogs.
     private void RunAction(string name, CompiledAction action, ActionContext context, int epoch, bool forcePrompt)
     {
         if (!_execution.Allows(epoch) || !_actions.ContainsKey(name)) return;
@@ -232,6 +240,7 @@ public sealed class TrayApplication : ApplicationContext
     }
     private void RequestReload() { _generation++; _debounce.Stop(); _debounce.Start(); }
 
+    // Prepare off-thread, commit trigger registrations and assemblies together, then regenerate the public catalog.
     private async Task ReloadAsync()
     {
         if (_loading || _closing) return;
@@ -278,6 +287,7 @@ public sealed class TrayApplication : ApplicationContext
         }
     }
 
+    // Archiving is an explicit stop instruction and takes effect even if another action fails compilation.
     private void RemoveDisabledActions()
     {
         var disabled = ActionFiles.DisabledNames(_directory);
@@ -303,6 +313,7 @@ public sealed class TrayApplication : ApplicationContext
         _tray.Text = !_execution.Enabled ? "WinOps — stopped" : _lastError == null ? "WinOps — enabled" : "WinOps — check log";
         _tray.Icon = !_execution.Enabled ? AppIcons.Stopped : _lastError == null ? AppIcons.Enabled : AppIcons.Warning;
     }
+    // Publish a compact machine-local health snapshot; this file is excluded from source-trigger loops.
     private void WriteStatus()
     {
         try
@@ -319,12 +330,14 @@ public sealed class TrayApplication : ApplicationContext
         try { FileOpener.Open(path, message => Post(() => _log.Warning(message))); }
         catch (Exception ex) { _log.Error($"Cannot open '{path}'.", ex); NotifyError(ex.Message); }
     }
+    // Marshal UI work and ignore callbacks after shutdown has begun.
     private void Post(Action action)
     {
         if (_closing) return;
         try { _dispatcher.BeginInvoke((Action)(() => { if (!_closing) action(); })); }
         catch (InvalidOperationException) { }
     }
+    // Stop new dispatch first, then release watchers, native registrations, icons and action assemblies.
     protected override void ExitThreadCore()
     {
         _closing = true; _execution.SetEnabled(false); _sources?.Dispose(); _watcher.Dispose(); _foreground.Dispose();

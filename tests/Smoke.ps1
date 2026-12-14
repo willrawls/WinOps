@@ -1,3 +1,4 @@
+# Exercise an isolated published copy using GUID-named temporary data. This script starts WinOps and is intentionally separate from a production-only publish.
 param([string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
 if (Get-Process WinOps -ErrorAction SilentlyContinue) { throw 'Exit WinOps before running the isolated smoke test.' }
@@ -12,6 +13,7 @@ function Read-SharedText([string]$Path) {
     try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
 }
 function Status { $text = Read-SharedText (Join-Path $testDirectory 'WinOps.status.json'); if ($text) { return $text | ConvertFrom-Json }; return $null }
+# Poll boundedly; failure output includes the isolated app log rather than relying on fixed sleeps.
 function Wait-Until([scriptblock]$Condition, [string]$Message) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while ($watch.Elapsed.TotalSeconds -lt 15) {

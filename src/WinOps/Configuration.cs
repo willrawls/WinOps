@@ -1,3 +1,5 @@
+// Parses human-editable configuration into normalized key, mouse, and watch bindings.
+// Virtual-key identities are independent of display labels and reject duplicates across aliases.
 using System.Text.RegularExpressions;
 
 namespace WinOps;
@@ -30,6 +32,8 @@ public readonly record struct Hotkey(uint Modifiers, uint VirtualKey)
             "COMMA" => 0xBC, "PERIOD" => 0xBE, "SLASH" => 0xBF, "BACKSLASH" => 0xDC,
             "SEMICOLON" => 0xBA, "QUOTE" => 0xDE, "BACKTICK" => 0xC0,
             "LEFTBRACKET" => 0xDB, "RIGHTBRACKET" => 0xDD,
+            "CAPSLOCK" => 0x14, "NUMLOCK" => 0x90, "SCROLLLOCK" => 0x91,
+            "PRINTSCREEN" => 0x2C, "PAUSE" => 0x13,
             _ when key.Length == 1 && ((key[0] >= 'A' && key[0] <= 'Z') || char.IsAsciiDigit(key[0])) => key[0],
             _ when Regex.IsMatch(key, @"^F([1-9]|1[0-9]|2[0-4])$") => (uint)(0x6F + int.Parse(key[1..])),
             _ when Regex.IsMatch(key, @"^NUMPAD[0-9]$") => (uint)(0x60 + key[^1] - '0'),

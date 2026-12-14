@@ -1,8 +1,10 @@
+# Publish only the production project, then copy its runtime output beside the source. Existing config/actions remain authoritative; stop the tray instance before replacing loaded binaries.
 param([string]$Destination = $PSScriptRoot)
 $ErrorActionPreference = 'Stop'
 if (Get-Process WinOps -ErrorAction SilentlyContinue) {
     throw 'Exit WinOps using its tray menu before publishing.'
 }
+# Compile only src/WinOps: this workflow never builds or invokes WinOps.Tests.exe.
 $output = Join-Path $PSScriptRoot 'publish'
 dotnet publish (Join-Path $PSScriptRoot 'src\WinOps\WinOps.csproj') -c Release -r win-x64 --self-contained false -o $output
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }

@@ -1,3 +1,5 @@
+// Uses an accessible helper application with no native menus to distinguish UIA evidence from shortcut guesses.
+// Run in Windows CI; do not retry a locally quarantined executable or change security settings.
 using System.Diagnostics;
 using System.Windows.Automation;
 using WinOps;
@@ -46,6 +48,12 @@ internal static partial class Program
                 PumpUntil(() => File.Exists(marker));
                 var key = Configuration.Parse("Ctrl+Alt+Shift+F8=Candidate").Single();
                 Equal(ObservedShortcuts.Find(key.Hotkey), null);
+                // Reading availability must never start a desktop scan. Only process startup may do so.
+                Equal(AutomationShortcuts.StartCount, 0);
+                AutomationShortcuts.Snapshot(key);
+                Equal(AutomationShortcuts.StartCount, 0);
+                AutomationShortcuts.Start(new AutomationShortcuts.Pacing(0, 10, 1, WindowSeconds: 3));
+                PumpUntil(() => AutomationShortcuts.Snapshot(key).Usage != null);
                 foreach (var candidate in new[] { key,
                     Configuration.Parse("HotkeyMouse:Ctrl+Alt+Shift+F8+LeftClick=Candidate").Single(),
                     Configuration.Parse("HotkeyMouse:Ctrl+Alt+Shift+RightClick=Candidate").Single() })
@@ -58,6 +66,8 @@ internal static partial class Program
                 var unused = KeyAvailability.CheckAsync(root, Configuration.Parse("Ctrl+Alt+Shift+F11=Candidate").Single());
                 PumpUntil(() => unused.IsCompleted);
                 Equal(unused.Result.Available, true); Contains(unused.Result.Message, "unverified"); Contains(unused.Result.Details, "UI Automation");
+                AutomationShortcuts.Start(); // Reopening dialogs/reloading cannot initiate another pass.
+                Equal(AutomationShortcuts.StartCount, 1);
             }
             finally
             {

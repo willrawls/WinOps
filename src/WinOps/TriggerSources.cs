@@ -1,3 +1,5 @@
+// Owns mouse hooks, filesystem events and polling watches for a committed snapshot.
+// Disabled/stopped actions and host-generated output must not feed back into execution.
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
@@ -42,6 +44,7 @@ public sealed class TriggerSources : IDisposable
         catch { Dispose(); throw; }
     }
 
+    // Clear old event baselines/pending changes so stopped activity cannot replay on resume.
     public void SetEnabled(bool value)
     {
         _enabled = value;
@@ -49,6 +52,7 @@ public sealed class TriggerSources : IDisposable
         foreach (var poll in _polls) poll.SetEnabled(value);
     }
 
+    // Release archived-action watches immediately without requiring another successful full reload.
     public void ExcludeActions(HashSet<string> names)
     {
         _excludedActions = new HashSet<string>(names, StringComparer.Ordinal);
@@ -224,6 +228,7 @@ public sealed class TriggerSources : IDisposable
         }
     }
 
+    // Exclude status, logs and generated docs from host-folder watches to prevent self-trigger loops.
     private static bool IsHostOutput(string path, string directory)
     {
         if (!string.Equals(Path.GetDirectoryName(path), Path.TrimEndingDirectorySeparator(directory), StringComparison.OrdinalIgnoreCase)) return false;

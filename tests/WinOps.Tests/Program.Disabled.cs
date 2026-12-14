@@ -1,3 +1,5 @@
+// Verifies archive membership takes priority over unrelated compilation errors.
+// Run in Windows CI; do not retry a locally quarantined executable or change security settings.
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
