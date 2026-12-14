@@ -1,6 +1,6 @@
 # WinOps
 
-A .NET 11 Windows tray utility with configurable keyboard, mouse, folder, and file triggers. Actions are individual C# files compiled at startup and reloaded when saved. Installed at `C:\Data\sync\WinOps`.
+A .NET 11 Windows tray utility with configurable keyboard, mouse, folder, and file triggers. Actions are individual C# files compiled at startup and reloaded when saved. Installed at `C:\Data\code\local\WinOps`.
 
 ## Getting started
 
