@@ -13,12 +13,15 @@ public sealed class TrayApplication : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly ToolStripMenuItem _status = new("Starting…") { Enabled = false };
     private readonly ToolStripMenuItem _enabledItem = new("Enabled") { Checked = true };
-    private readonly ToolStripMenuItem _actionsMenu = new("Run Action");
-    private readonly ToolStripMenuItem _editMenu = new("Edit Action");
-    private readonly ToolStripMenuItem _editTemplateMenu = new("Edit Template");
+    private readonly ToolStripMenuItem _actionsMenu = new("Run");
+    private readonly ToolStripMenuItem _editMenu = new("Edit");
+    private readonly ToolStripMenuItem _editTemplateMenu = new("Template");
     private readonly ForegroundTracker _foreground = new();
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 650 };
     private readonly System.Windows.Forms.Timer _singleClick = new() { Interval = SystemInformation.DoubleClickTime + 50 };
+    private readonly System.Windows.Forms.Timer _scanHealth = new() { Interval = 1000 };
+    private string? _lastScanStatus;
+    private bool _lastScanComplete;
     private readonly FileSystemWatcher _watcher;
     private readonly ActionRunner _runner;
     private readonly ExecutionGate _execution = new();
@@ -40,25 +43,28 @@ public sealed class TrayApplication : ApplicationContext
         _runner = new ActionRunner(log, message => Post(() => NotifyError(message)));
         var menu = new ContextMenuStrip { ShowItemToolTips = true };
         _enabledItem.Click += (_, _) => ToggleEnabled();
-        menu.Items.Add(_enabledItem); menu.Items.Add(_status);
+        menu.Items.Add("Exit", null, (_, _) => ExitThread());
+        menu.Items.Add(_enabledItem);
         menu.Items.Add(_actionsMenu);
-        menu.Items.Add(_editMenu); menu.Items.Add(_editTemplateMenu);
+        menu.Items.Add(_editMenu);
+        _actionsMenu.DropDownItems.Add(_status);
         RefreshEditors();
         var newMenu = new ToolStripMenuItem("New");
         foreach (var kind in Enum.GetValues<TriggerKind>())
             newMenu.DropDownItems.Add(NewTriggerDialog.DisplayName(kind), null, (_, _) => NewTrigger(kind));
-        menu.Items.Add(newMenu); menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Open configuration", null, (_, _) => Open(Path.Combine(directory, "WinOps.config")));
-        menu.Items.Add("Open actions folder", null, (_, _) => Open(Path.Combine(directory, "Actions")));
-        menu.Items.Add("Open log", null, (_, _) => Open(log.Path));
-        menu.Items.Add("Open documentation", null, (_, _) => Open(Path.Combine(directory, "README.md")));
-        menu.Items.Add("Reload now", null, (_, _) => RequestReload());
-        menu.Items.Add("Restart", null, (_, _) =>
+        menu.Items.Add(newMenu); menu.Items.Add(_editTemplateMenu); menu.Items.Add(new ToolStripSeparator());
+        var openMenu = new ToolStripMenuItem("Open");
+        menu.Items.Add(openMenu);
+        openMenu.DropDownItems.Add("Configuration", null, (_, _) => Open(Path.Combine(directory, "WinOps.config")));
+        openMenu.DropDownItems.Add("Actions folder", null, (_, _) => Open(Path.Combine(directory, "Actions")));
+        openMenu.DropDownItems.Add("Log", null, (_, _) => Open(log.Path));
+        openMenu.DropDownItems.Add("Documentation", null, (_, _) => Open(Path.Combine(directory, "README.md")));
+        var reloadItem = menu.Items.Add("Reload Now", null, (_, _) => RequestReload());
+        var restartItem = menu.Items.Add("Restart", null, (_, _) =>
         {
             if (_runner.IsBusy) { NotifyError("An action is still running. Restart when it completes."); return; }
             Application.Restart();
         });
-        menu.Items.Add(new ToolStripSeparator());
         var startupItem = new ToolStripMenuItem("Run at sign-in");
         startupItem.Click += (_, _) =>
         {
@@ -67,7 +73,9 @@ public sealed class TrayApplication : ApplicationContext
         };
         menu.Items.Add(startupItem);
         menu.Opening += (_, _) => { _foreground.Capture(); RefreshEditors(); startupItem.Checked = File.Exists(StartupShortcut.ShortcutPath); };
-        menu.Items.Add("Exit", null, (_, _) => ExitThread());
+        menu.Items.Remove(startupItem); menu.Items.Remove(restartItem); menu.Items.Remove(reloadItem);
+        menu.Items.Insert(1, startupItem); menu.Items.Insert(2, restartItem); menu.Items.Insert(3, reloadItem);
+        menu.Items.Insert(4, new ToolStripSeparator());
         _tray = new NotifyIcon { Text = "WinOps — starting", Icon = AppIcons.Enabled, ContextMenuStrip = menu, Visible = true };
         _singleClick.Tick += (_, _) => { _singleClick.Stop(); Open(Path.Combine(directory, "WinOps.config")); };
         _tray.MouseClick += (_, e) =>
@@ -94,6 +102,16 @@ public sealed class TrayApplication : ApplicationContext
         UpdateStatus(); RequestReload();
         // Start only here, once per process. Reloads and dialogs merely read the accumulated snapshot.
         AutomationShortcuts.Start();
+        // Publish scan progress only when it changes, without routine log entries or any repeated scan.
+        _scanHealth.Tick += (_, _) =>
+        {
+            var status = AutomationShortcuts.Status;
+            var complete = AutomationShortcuts.Completed;
+            if (status != _lastScanStatus || complete != _lastScanComplete)
+            { _lastScanStatus = status; _lastScanComplete = complete; WriteStatus(); }
+            if (complete) _scanHealth.Stop();
+        };
+        _scanHealth.Start();
     }
 
     // Capture trigger input/window identity and check both snapshot version and execution epoch before dispatch.
@@ -120,7 +138,8 @@ public sealed class TrayApplication : ApplicationContext
     {
         while (_actionsMenu.DropDownItems.Count != 0)
         {
-            var item = _actionsMenu.DropDownItems[0]; _actionsMenu.DropDownItems.RemoveAt(0); item.Dispose();
+            var item = _actionsMenu.DropDownItems[0]; _actionsMenu.DropDownItems.RemoveAt(0);
+            if (!ReferenceEquals(item, _status)) item.Dispose();
         }
         foreach (var (name, action) in _actions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -141,6 +160,8 @@ public sealed class TrayApplication : ApplicationContext
             _actionsMenu.DropDownItems.Add(item);
         }
         if (_actionsMenu.DropDownItems.Count == 0) _actionsMenu.DropDownItems.Add(new ToolStripMenuItem("No actions loaded") { Enabled = false });
+        _actionsMenu.DropDownItems.Add(new ToolStripSeparator());
+        _actionsMenu.DropDownItems.Add(_status);
     }
 
     // List editable top-level files independently of compilation success so broken source remains repairable.
@@ -308,7 +329,8 @@ public sealed class TrayApplication : ApplicationContext
     private void UpdateStatus()
     {
         _enabledItem.Checked = _execution.Enabled; _enabledItem.Text = _execution.Enabled ? "Enabled" : "Stopped";
-        _actionsMenu.Enabled = _execution.Enabled && _actions.Count != 0;
+        _actionsMenu.Enabled = true;
+        foreach (var item in _actionsMenu.DropDownItems.OfType<ToolStripMenuItem>().Where(item => item.Tag is string)) item.Enabled = _execution.Enabled;
         _status.Text = $"{_bindings.Count} trigger(s)" + (_lastError == null ? "" : " — reload failed");
         _tray.Text = !_execution.Enabled ? "WinOps — stopped" : _lastError == null ? "WinOps — enabled" : "WinOps — check log";
         _tray.Icon = !_execution.Enabled ? AppIcons.Stopped : _lastError == null ? AppIcons.Enabled : AppIcons.Warning;
@@ -319,7 +341,8 @@ public sealed class TrayApplication : ApplicationContext
         try
         {
             var path = Path.Combine(_directory, "WinOps.status.json");
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { Enabled = _execution.Enabled, ReloadCount = _reloadCount, BindingCount = _bindings.Count, LastError = _lastError, ProcessId = Environment.ProcessId }), new System.Text.UTF8Encoding(false));
+            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { Enabled = _execution.Enabled, ReloadCount = _reloadCount, BindingCount = _bindings.Count, LastError = _lastError, ProcessId = Environment.ProcessId,
+                StartupScanCompleted = AutomationShortcuts.Completed, StartupScanStatus = AutomationShortcuts.Status, StartupScanEntryCount = AutomationShortcuts.EntryCount }), new System.Text.UTF8Encoding(false));
             File.Move(path + ".tmp", path, true);
         }
         catch (Exception ex) { _log.Warning($"Could not update runtime status: {ex.Message}"); }
@@ -342,6 +365,7 @@ public sealed class TrayApplication : ApplicationContext
     {
         _closing = true; _execution.SetEnabled(false); _sources?.Dispose(); _watcher.Dispose(); _foreground.Dispose();
         _debounce.Stop(); _debounce.Dispose(); _singleClick.Stop(); _singleClick.Dispose(); _hotkeys.Dispose();
+        _scanHealth.Stop(); _scanHealth.Dispose();
         foreach (var action in _actions.Values) action.Dispose();
         _tray.Visible = false; _tray.ContextMenuStrip?.Dispose(); _tray.Dispose(); _dispatcher.Dispose();
         _log.Shutdown("WinOps stopped.");

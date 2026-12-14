@@ -113,6 +113,7 @@ internal static partial class Program
             Equal(dialog.DialogResult, DialogResult.OK);
             if (kind == ActionInputKind.Folder) Equal(dialog.Result!.FolderPath, root); else Equal(dialog.Result!.FilePath, file);
             Equal(new DialogPreferences(root).CurrentDirectory(), root);
+            Equal(new DialogPreferences(root).RecentPaths(kind == ActionInputKind.Folder)[0], kind == ActionInputKind.Folder ? root : file);
         }
         using var cancelled = new ActionInputDialog(root, new("Example", "Test", ActionCategory.FileSystem, ActionInputKind.File));
         cancelled.Show(); Application.DoEvents(); cancelled.DialogResult = DialogResult.Cancel; cancelled.Close();
@@ -135,7 +136,7 @@ internal static partial class Program
             var status = Path.Combine(root, "WinOps.status.json");
             PumpUntil(() => File.Exists(status));
             var tray = (NotifyIcon)typeof(TrayApplication).GetField("_tray", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!;
-            var actions = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run Action");
+            var actions = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run");
             var item = actions.DropDownItems.OfType<ToolStripMenuItem>().Single(i => (string?)i.Tag == "Existing");
             Equal(item.Tag, "Existing"); Equal(item.ToolTipText, "Test action Existing"); Contains(item.Text!, "…");
             Equal(item.ShortcutKeyDisplayString, "Ctrl+Alt+F24"); Equal(item.ShowShortcutKeys, true); Equal(item.ShortcutKeys, Keys.None);
@@ -153,13 +154,13 @@ internal static partial class Program
             automate.Tick += (_, _) =>
             {
                 var dialog = Application.OpenForms.OfType<ActionInputDialog>().FirstOrDefault(); if (dialog == null) return;
-                automate.Stop(); ((TextBox)dialog.Controls.Find("InputPath", true).Single()).Text = inputFile;
+                automate.Stop(); ((PathHistoryComboBox)dialog.Controls.Find("InputPath", true).Single()).Text = inputFile;
                 ((Button)dialog.Controls.Find("RunAction", true).Single()).PerformClick();
             };
             automate.Start(); item.PerformClick();
             PumpUntil(() => File.Exists(witness)); Equal(File.ReadAllText(witness, Encoding.UTF8), inputFile + "|True");
             var enabled = tray.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Enabled");
-            enabled.PerformClick(); Equal(actions.Enabled, false);
+            enabled.PerformClick(); Equal(actions.Enabled, true); Equal(item.Enabled, false);
         }
         finally { app.ExitThread(); }
     }

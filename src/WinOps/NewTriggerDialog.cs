@@ -18,7 +18,7 @@ public sealed class NewTriggerDialog : Form
     private readonly ToolTip _tooltips = new();
     private readonly ShortcutKeyboard _keyboard = new();
     private readonly ComboBox _mouse = new() { Name = "MouseButton", DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
-    private readonly TextBox _path = new() { Name = "WatchPath", Dock = DockStyle.Fill };
+    private readonly PathHistoryComboBox _path;
     private readonly ComboBox _action = new() { Name = "Action", DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     private readonly TextBox _name = new() { Name = "NewActionName", Dock = DockStyle.Fill };
     private readonly ComboBox _template = new() { Name = "TemplatePath", Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
@@ -36,12 +36,15 @@ public sealed class NewTriggerDialog : Form
     private bool _templateValid = true;
     private bool _watchPathEdited;
     private bool _settingTemplateDefaults;
+    private bool _triggerAvailable;
 
     public NewTriggerDialog(string directory, TriggerKind kind, Action<IReadOnlyList<Binding>> validate, Action<Exception>? reportError = null, Func<Binding, KeyAvailability>? checkAvailability = null)
     {
         _directory = directory; _kind = kind; _validate = validate; _reportError = reportError;
         _checkAvailability = checkAvailability ?? (binding => KeyAvailability.Check(directory, binding));
         _preferences = new DialogPreferences(directory, reportError);
+        _path = new PathHistoryComboBox(_preferences, () => _kind == TriggerKind.WatchFolder, reportError) { Name = "WatchPath", Dock = DockStyle.Fill };
+        _path.ReloadHistory();
         var preferredDirectory = _preferences.CurrentDirectory();
         Text = "New " + DisplayName(kind) + " — WinOps";
         Name = "NewTriggerDialog";
@@ -122,6 +125,7 @@ public sealed class NewTriggerDialog : Form
         _create.Click += (_, _) => Save(); buttons.Controls.AddRange([cancel, _create]); outer.Controls.Add(buttons, 0, 1);
         AcceptButton = _create; CancelButton = cancel;
         _action.SelectedIndexChanged += (_, _) => UpdateNewAction();
+        _name.TextChanged += (_, _) => UpdateCreateEnabled();
         _keyboard.SelectionChanged += UpdatePreview;
         _mouse.SelectedIndexChanged += (_, _) => UpdatePreview();
         _path.TextChanged += (_, _) => { if (!_settingTemplateDefaults) _watchPathEdited = true; UpdatePreview(); };
@@ -129,6 +133,7 @@ public sealed class NewTriggerDialog : Form
         {
             _tooltips.SetToolTip(_template, _template.Text);
             if (IsWatch) { _templateValid = false; _create.Enabled = false; _templateDelay.Stop(); _templateDelay.Start(); }
+            else UpdateCreateEnabled();
         };
         _templateDelay.Tick += (_, _) => { _templateDelay.Stop(); LoadWatchDefaults(); };
         SizeChanged += (_, _) => _preview.MaximumSize = new Size(Math.Max(200, ClientSize.Width - 64), 0);
@@ -158,7 +163,12 @@ public sealed class NewTriggerDialog : Form
         return row;
     }
 
-    private void UpdateNewAction() => _newAction.Enabled = _action.SelectedIndex == _action.Items.Count - 1;
+    private void UpdateNewAction() { _newAction.Enabled = _action.SelectedIndex == _action.Items.Count - 1; UpdateCreateEnabled(); }
+    private void UpdateCreateEnabled()
+    {
+        var validName = !_newAction.Enabled || System.Text.RegularExpressions.Regex.IsMatch(_name.Text.Trim(), @"^[A-Za-z_][A-Za-z0-9_]*$");
+        _create.Enabled = (IsWatch ? _templateValid : _triggerAvailable) && validName;
+    }
     // Read canonical names from the virtual keyboard; punctuation glyphs remain display-only.
     private string GestureText()
     {
@@ -173,7 +183,7 @@ public sealed class NewTriggerDialog : Form
     // Recheck immediate mappings/registration on edit or save, then merge the in-memory startup snapshot.
     private bool UpdateAvailability()
     {
-        if (IsWatch) { _create.Enabled = _templateValid; return _templateValid; }
+        if (IsWatch) { UpdateCreateEnabled(); return _create.Enabled; }
         _availabilityCandidate = null;
         try
         {
@@ -206,7 +216,7 @@ public sealed class NewTriggerDialog : Form
         _availability.ForeColor = result.Available ? Color.Yellow : Color.White;
         _availability.BackColor = result.Available ? Color.Blue : Color.Pink;
         _tooltips.SetToolTip(_availability, result.Details);
-        _create.Enabled = result.Available && !checking;
+        _triggerAvailable = result.Available && !checking; UpdateCreateEnabled();
     }
     // Compile template metadata and load interval/path defaults without overwriting a path the user already edited.
     private void LoadWatchDefaults()
@@ -222,7 +232,7 @@ public sealed class NewTriggerDialog : Form
             _templateStatus.Text = "Template defaults loaded. The chosen path and interval will be written into the copied .cs file.";
         }
         catch (Exception ex) { _templateValid = false; _templateStatus.ForeColor = Color.Maroon; _templateStatus.Text = ex.Message; }
-        _create.Enabled = _templateValid;
+        UpdateCreateEnabled();
     }
     private void BrowseWatch()
     {
@@ -253,7 +263,11 @@ public sealed class NewTriggerDialog : Form
                 newAction ? Environment.ExpandEnvironmentVariables(_template.Text.Trim().Trim('"')) : null, _validate,
                 IsWatch ? new WatchCreationSettings(trigger, (int)_hours.Value, (int)_minutes.Value, (int)_seconds.Value) : null);
             if (_kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)
+            {
                 RememberDirectory(_kind == TriggerKind.WatchFolder ? binding.Path! : Path.GetDirectoryName(binding.Path!)!);
+                try { _preferences.RememberPath(binding.Path!, _kind == TriggerKind.WatchFolder); }
+                catch (Exception ex) { _reportError?.Invoke(ex); }
+            }
             else if (newAction && !_template.Text.Equals(_initialTemplate, StringComparison.OrdinalIgnoreCase))
                 RememberDirectory(Path.GetDirectoryName(Path.GetFullPath(Environment.ExpandEnvironmentVariables(_template.Text.Trim().Trim('"'))))!);
             DialogResult = DialogResult.OK;

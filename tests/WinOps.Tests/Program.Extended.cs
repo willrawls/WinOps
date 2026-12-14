@@ -187,7 +187,7 @@ internal static partial class Program
             var target = Path.Combine(root, "watched.txt"); File.WriteAllText(target, "test", Encoding.UTF8);
             using var dialog = new NewTriggerDialog(root, kind, _ => { });
             if (kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)
-                Equal(((TextBox)dialog.Controls.Find("WatchPath", true).Single()).Text, kind == TriggerKind.WatchFolder ? @"%USERPROFILE%\Documents" : @"%USERPROFILE%\Path\Filename.xyz");
+                Equal(((PathHistoryComboBox)dialog.Controls.Find("WatchPath", true).Single()).Text, kind == TriggerKind.WatchFolder ? @"%USERPROFILE%\Documents" : @"%USERPROFILE%\Path\Filename.xyz");
             dialog.Show(); Application.DoEvents();
             var combo = (ComboBox)dialog.Controls.Find("Action", true).Single(); combo.SelectedIndex = combo.Items.Count - 1;
             ((TextBox)dialog.Controls.Find("NewActionName", true).Single()).Text = "Created";
@@ -236,7 +236,7 @@ internal static partial class Program
             }
             if (kind is TriggerKind.WatchFile or TriggerKind.WatchFolder)
             {
-                ((TextBox)dialog.Controls.Find("WatchPath", true).Single()).Text = kind == TriggerKind.WatchFile ? target : root;
+                ((PathHistoryComboBox)dialog.Controls.Find("WatchPath", true).Single()).Text = kind == TriggerKind.WatchFile ? target : root;
                 PumpUntil(() => ((Button)dialog.Controls.Find("CreateTrigger", true).Single()).Enabled);
                 Equal(((NumericUpDown)dialog.Controls.Find("IntervalSeconds", true).Single()).Value, kind == TriggerKind.WatchFile ? 5M : 10M);
                 ((NumericUpDown)dialog.Controls.Find("IntervalSeconds", true).Single()).Value = 1;
@@ -294,9 +294,14 @@ internal static partial class Program
             var menu = icon.ContextMenuStrip!;
             var enabled = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Enabled");
             var newMenu = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "New");
+            Equal(string.Join('|', menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text)), "Exit|Run at sign-in|Restart|Reload Now|Enabled|Run|Edit|New|Template|Open");
+            var runMenu = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run");
+            Contains(runMenu.DropDownItems[^1].Text!, "trigger(s)"); Equal(runMenu.DropDownItems[^1].Enabled, false);
+            var openMenu = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Open");
+            Equal(string.Join('|', openMenu.DropDownItems.Cast<ToolStripItem>().Select(item => item.Text)), "Configuration|Actions folder|Log|Documentation");
             Equal(menu.Items.OfType<ToolStripMenuItem>().Any(i => i.Text == "Open action documentation"), false);
-            Equal(menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Edit Action").DropDownItems.Count, 1);
-            Equal(menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Edit Template").DropDownItems.Count, 3);
+            Equal(menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Edit").DropDownItems.Count, 1);
+            Equal(menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Template").DropDownItems.Count, 3);
             Equal(string.Join('|', newMenu.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)), "Hotkey|Hotkey+Mouse|Watch Folder|Watch File");
             PostMessage(window.Handle, 0x312, 1, 0);
             PumpUntil(() => File.Exists(marker));

@@ -67,7 +67,7 @@ internal static partial class Program
             int Count() => File.Exists(statusPath) ? JsonDocument.Parse(File.ReadAllText(statusPath)).RootElement.GetProperty("ReloadCount").GetInt32() : 0;
             PumpUntil(() => Count() > 0);
             var tray = (NotifyIcon)typeof(TrayApplication).GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
-            var menu = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run Action");
+            var menu = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run");
             Equal(menu.DropDownItems.OfType<ToolStripMenuItem>().Any(i => (string?)i.Tag == "Existing"), true);
             var before = Count(); File.Move(active, archived);
             PumpUntil(() => Count() > before);
@@ -104,7 +104,7 @@ internal static partial class Program
             }
             PumpUntil(Failed);
             var tray = (NotifyIcon)typeof(TrayApplication).GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
-            var menu = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run Action");
+            var menu = tray.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run");
             Equal(menu.DropDownItems.OfType<ToolStripMenuItem>().Any(i => (string?)i.Tag == "Existing"), false);
             Equal(menu.DropDownItems.OfType<ToolStripMenuItem>().Any(i => (string?)i.Tag == "Other"), true);
             using var probe = new HotkeyWindow(); probe.Apply(Configuration.Parse("Ctrl+Alt+F24=Probe"));

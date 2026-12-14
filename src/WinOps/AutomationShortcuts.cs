@@ -20,6 +20,8 @@ public static class AutomationShortcuts
     private static string _status = "Startup shortcut scan has not started; application usage is unverified.";
     private static long _lastProgress;
     internal static int StartCount { get; private set; }
+    public static bool Completed => _work?.IsCompleted == true;
+    public static int EntryCount => Entries.Count;
 
     // Production pauses allow startup to settle and space out every remote navigation call.
     // Tests shorten the delays while using the same one-shot scheduling and traversal.

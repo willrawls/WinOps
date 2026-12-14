@@ -70,6 +70,7 @@ internal static partial class Program
             Check("Actual global hotkey conflict and rollback", TestRegistration);
             AutomationChecks();
             KeyboardChecks(args);
+            HistoryChecks(args);
             ExtendedChecks(args);
             ActionChecks(args);
             DisabledChecks(args);

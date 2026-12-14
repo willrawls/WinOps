@@ -25,7 +25,7 @@ public sealed class ActionInputDialog : Form
 {
     private readonly DialogPreferences _preferences;
     private readonly ComboBox _kind = new() { Name = "InputKind", DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
-    private readonly TextBox _path = new() { Name = "InputPath", Dock = DockStyle.Fill };
+    private readonly PathHistoryComboBox _path;
     private readonly Label _fullPath = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 10, 0, 10) };
     private readonly ToolTip _tooltips = new();
     private readonly Action<Exception>? _reportError;
@@ -35,6 +35,7 @@ public sealed class ActionInputDialog : Form
     {
         if (metadata.Input == ActionInputKind.None) throw new ArgumentException("This action does not require a path.");
         _preferences = new DialogPreferences(directory, reportError); _reportError = reportError;
+        _path = new PathHistoryComboBox(_preferences, () => _kind.Text == "Folder", reportError) { Name = "InputPath", Dock = DockStyle.Fill };
         Text = "Run " + metadata.Name + " — WinOps"; Icon = AppIcons.Enabled;
         StartPosition = FormStartPosition.CenterScreen; AutoScaleMode = AutoScaleMode.Dpi;
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -63,13 +64,20 @@ public sealed class ActionInputDialog : Form
         var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
         var run = new Button { Text = "Run", Name = "RunAction", AutoSize = true }; run.Click += (_, _) => AcceptPath();
         buttons.Controls.AddRange([cancel, run]); layout.Controls.Add(buttons, 0, 4); AcceptButton = run; CancelButton = cancel;
-        _path.Text = initialPath ?? (_kind.Text == "Folder" ? _preferences.CurrentDirectory() : Path.TrimEndingDirectorySeparator(_preferences.CurrentDirectory()) + Path.DirectorySeparatorChar);
-        _path.TextChanged += (_, _) => Preview(); _kind.SelectedIndexChanged += (_, _) => Preview();
+        _path.ReloadHistory();
+        _path.Text = initialPath ?? _preferences.RecentPaths(_kind.Text == "Folder").FirstOrDefault()
+            ?? (_kind.Text == "Folder" ? _preferences.CurrentDirectory() : Path.TrimEndingDirectorySeparator(_preferences.CurrentDirectory()) + Path.DirectorySeparatorChar);
+        _path.TextChanged += (_, _) => Preview();
+        _kind.SelectedIndexChanged += (_, _) =>
+        {
+            _path.ReloadHistory();
+            _path.Text = _preferences.RecentPaths(_kind.Text == "Folder").FirstOrDefault() ?? _preferences.CurrentDirectory(); Preview();
+        };
         SizeChanged += (_, _) => { _fullPath.MaximumSize = new Size(Math.Max(200, ClientSize.Width - 40), 0); description.MaximumSize = _fullPath.MaximumSize; };
         _fullPath.MaximumSize = new Size(ClientSize.Width - 40, 0); Preview();
     }
 
-    private void Preview() { _fullPath.Text = _kind.Text + ": " + _path.Text; _tooltips.SetToolTip(_path, _path.Text); }
+    private void Preview() { _fullPath.Text = _kind.Text + ": " + _path.Text + "\nRecent paths: Ctrl+Del removes the selected history entry."; _tooltips.SetToolTip(_path, _path.Text + "\nCtrl+Del removes this entry from history only."); }
     private void Browse()
     {
         if (_kind.Text == "Folder")
@@ -94,7 +102,7 @@ public sealed class ActionInputDialog : Form
             var folder = _kind.Text == "Folder";
             if (folder ? !Directory.Exists(path) : !File.Exists(path)) throw new IOException("The selected " + (folder ? "folder" : "file") + " does not exist.");
             Result = folder ? new(FolderPath: path) : new(FilePath: path);
-            try { _preferences.RememberDirectory(folder ? path : Path.GetDirectoryName(path)!); }
+            try { _preferences.RememberDirectory(folder ? path : Path.GetDirectoryName(path)!); _preferences.RememberPath(path, folder); }
             catch (Exception ex) { _reportError?.Invoke(ex); }
             DialogResult = DialogResult.OK; Close();
         }
