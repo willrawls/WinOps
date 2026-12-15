@@ -53,14 +53,13 @@ public sealed class TrayApplication : ApplicationContext
         // Keep action operations together, in the order shown to users.
         var actionOperations = new ToolStripMenuItem("Actions");
         actionOperations.DropDownItems.AddRange([_editTemplateMenu, newMenu, _editMenu, _actionsMenu]);
-        menu.Items.Add(actionOperations);
-        menu.Items.Add(new ToolStripSeparator());
         var openMenu = new ToolStripMenuItem("Open");
         menu.Items.Add(openMenu);
         openMenu.DropDownItems.Add("Configuration", null, (_, _) => Open(Path.Combine(directory, "WinOps.config")));
         openMenu.DropDownItems.Add("Actions folder", null, (_, _) => Open(Path.Combine(directory, "Actions")));
         openMenu.DropDownItems.Add("Log", null, (_, _) => Open(log.Path));
         openMenu.DropDownItems.Add("Documentation", null, (_, _) => Open(Path.Combine(directory, "README.md")));
+        menu.Items.Add(actionOperations);
         var reloadItem = menu.Items.Add("Reload Now", null, (_, _) => RequestReload());
         var restartItem = menu.Items.Add("Restart", null, (_, _) =>
         {

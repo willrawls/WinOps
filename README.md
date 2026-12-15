@@ -25,7 +25,7 @@ The Run submenu displays configured keyboard/mouse shortcuts in an aligned colum
 
 ## Tray menu and recent paths
 
-The top-level menu is ordered **Exit**, **Run at login**, **Enabled/Stopped**, **Restart**, **Reload Now**, **Actions**, **Open**. Actions contains **Templates**, **New**, **Edit**, and **Run**, in that order. Run lists actions and shows the trigger count as its final, disabled entry. While stopped, the count remains visible and action entries are disabled. Open contains Configuration, Actions folder, Log and Documentation.
+The top-level menu is ordered **Exit**, **Run at login**, **Enabled/Stopped**, **Restart**, **Reload Now**, **Open**, **Actions**. Actions contains **Templates**, **New**, **Edit**, and **Run**, in that order. Run lists actions and shows the trigger count as its final, disabled entry. While stopped, the count remains visible and action entries are disabled. Open contains Configuration, Actions folder, Log and Documentation.
 
 File/folder input prompts and watch setup use editable recent-path dropdowns. WinOps remembers the **last 10 accepted file paths and last 10 accepted folder paths**, shared across actions, with the most recently used first. Reusing a path promotes it without duplicating it. Browse or type a path, then Run/Create to remember it; canceled dialogs and unfinished edits are not added. Switch input kind to see the corresponding file/folder history.
 

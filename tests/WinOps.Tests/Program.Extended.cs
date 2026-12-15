@@ -265,7 +265,7 @@ internal static partial class Program
             var actionOperations = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Actions");
             Equal(string.Join('|', actionOperations.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)), "Templates|New|Edit|Run");
             var newMenu = actionOperations.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.Text == "New");
-            Equal(string.Join('|', menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text)), "Exit|Run at login|Enabled|Restart|Reload Now|Actions|Open");
+            Equal(string.Join('|', menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text)), "Exit|Run at login|Enabled|Restart|Reload Now|Open|Actions");
             var runMenu = actionOperations.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run");
             Contains(runMenu.DropDownItems[^1].Text!, "trigger(s)"); Equal(runMenu.DropDownItems[^1].Enabled, false);
             var openMenu = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Open");
