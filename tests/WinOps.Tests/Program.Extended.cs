@@ -278,6 +278,7 @@ internal static partial class Program
             var area = Screen.PrimaryScreen!.WorkingArea;
             menu.Show(new Point(area.Left + 40, area.Bottom - 320));
             actionOperations.ShowDropDown(); Application.DoEvents();
+            Console.WriteLine($"Tray placement: root={menu.Bounds}; Actions={actionOperations.DropDown.Bounds}; work area={area}");
             Equal(actionOperations.DropDown.Bounds.Bottom, menu.Bounds.Bottom);
             Equal(area.Contains(actionOperations.DropDown.Bounds), true);
             actionOperations.HideDropDown(); menu.Close();

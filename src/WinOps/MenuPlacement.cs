@@ -7,10 +7,15 @@ internal static class MenuPlacement
     {
         item.DropDown.Opened += (_, _) =>
         {
-            if (item.Owner is not ToolStripDropDown owner || !owner.Visible) return;
             var flyout = item.DropDown;
-            var workArea = Screen.FromRectangle(owner.Bounds).WorkingArea;
-            flyout.Location = WindowGeometry.BottomAlignedFlyout(flyout.Bounds, owner.Bounds, workArea).Location;
+            // WinForms applies its default screen position after raising Opened. Queue the adjustment
+            // on this same UI thread so the final framework placement cannot overwrite it.
+            flyout.BeginInvoke((Action)(() =>
+            {
+                if (flyout.IsDisposed || !flyout.Visible || item.Owner is not ToolStripDropDown owner || !owner.Visible) return;
+                var workArea = Screen.FromRectangle(owner.Bounds).WorkingArea;
+                flyout.Location = WindowGeometry.BottomAlignedFlyout(flyout.Bounds, owner.Bounds, workArea).Location;
+            }));
         };
     }
 }
