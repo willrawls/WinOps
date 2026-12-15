@@ -20,6 +20,13 @@ internal static partial class Program
 
     private static void EditorAndShortcutChecks(string[] args)
     {
+        Check("Shell association failures accept native codes and COM HRESULTs but never permission errors", () =>
+        {
+            Equal(FileOpener.IsUnavailableAssociation(new System.ComponentModel.Win32Exception(1155, "missing")), true);
+            Equal(FileOpener.IsUnavailableAssociation(new AssociationFailure()), true);
+            Equal(FileOpener.IsUnavailableAssociation(new System.ComponentModel.Win32Exception(5, "access denied")), false);
+            Equal(FileOpener.IsUnavailableAssociation(new UnauthorizedAccessException()), false);
+        });
         Check("Actual cross-process menu shortcuts are detected for keyboard and mouse without guesses", () =>
         {
             var root = Fixture("observed-shortcuts");
@@ -93,6 +100,12 @@ internal static partial class Program
                 if (!process.WaitForExit(5000)) throw new Exception("The dedicated Notepad++ test instance did not close; existing editors were left untouched.");
             }
         });
+    }
+
+    // Some shell failures expose the useful COM code only through HResult.
+    private sealed class AssociationFailure : System.ComponentModel.Win32Exception
+    {
+        public AssociationFailure() : base(0, "missing COM handler") { HResult = unchecked((int)0x800401F5); }
     }
 
     [DllImport("user32.dll")] private static extern nint CreateMenu();

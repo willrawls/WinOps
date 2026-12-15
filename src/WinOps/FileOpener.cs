@@ -20,7 +20,7 @@ public static class FileOpener
         if (!directory && !File.Exists(path)) throw new FileNotFoundException("File to open does not exist.", path);
         var target = Screen.FromPoint(Cursor.Position).WorkingArea;
         FileOpenPolicy.Open(path, directory, FindApplication, HasAssociation, Launch,
-            ex => ex is System.ComponentModel.Win32Exception native && FileOpenPolicy.IsUnavailableAssociation(native.NativeErrorCode), warning);
+            IsUnavailableAssociation, warning);
 
         void Launch(FileOpenPlan plan)
         {
@@ -35,6 +35,11 @@ public static class FileOpener
             if (before != null) _ = EditorPlacement.FollowOpen(path, target, before, warning);
         }
     }
+
+    // ShellExecute can surface either a Win32 native error or a COM HRESULT; classify both.
+    internal static bool IsUnavailableAssociation(Exception exception)
+        => exception is System.ComponentModel.Win32Exception native &&
+            (FileOpenPolicy.IsUnavailableAssociation(native.NativeErrorCode) || FileOpenPolicy.IsUnavailableAssociation(native.HResult));
 
     // Honor Windows App Paths, then PATH and common installation directories; do not assume Notepad++ is installed.
     public static string? FindApplication(string executable)
