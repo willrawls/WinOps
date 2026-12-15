@@ -15,7 +15,7 @@ public sealed class TrayApplication : ApplicationContext
     private readonly ToolStripMenuItem _enabledItem = new("Enabled") { Checked = true };
     private readonly ToolStripMenuItem _actionsMenu = new("Run");
     private readonly ToolStripMenuItem _editMenu = new("Edit");
-    private readonly ToolStripMenuItem _editTemplateMenu = new("Template");
+    private readonly ToolStripMenuItem _editTemplateMenu = new("Templates");
     private readonly ForegroundTracker _foreground = new();
     private readonly System.Windows.Forms.Timer _debounce = new() { Interval = 650 };
     private readonly System.Windows.Forms.Timer _singleClick = new() { Interval = SystemInformation.DoubleClickTime + 50 };
@@ -45,14 +45,16 @@ public sealed class TrayApplication : ApplicationContext
         _enabledItem.Click += (_, _) => ToggleEnabled();
         menu.Items.Add("Exit", null, (_, _) => ExitThread());
         menu.Items.Add(_enabledItem);
-        menu.Items.Add(_actionsMenu);
-        menu.Items.Add(_editMenu);
         _actionsMenu.DropDownItems.Add(_status);
         RefreshEditors();
         var newMenu = new ToolStripMenuItem("New");
         foreach (var kind in Enum.GetValues<TriggerKind>())
             newMenu.DropDownItems.Add(NewTriggerDialog.DisplayName(kind), null, (_, _) => NewTrigger(kind));
-        menu.Items.Add(newMenu); menu.Items.Add(_editTemplateMenu); menu.Items.Add(new ToolStripSeparator());
+        // Keep action operations together, in the order shown to users.
+        var actionOperations = new ToolStripMenuItem("Actions");
+        actionOperations.DropDownItems.AddRange([_editTemplateMenu, newMenu, _editMenu, _actionsMenu]);
+        menu.Items.Add(actionOperations);
+        menu.Items.Add(new ToolStripSeparator());
         var openMenu = new ToolStripMenuItem("Open");
         menu.Items.Add(openMenu);
         openMenu.DropDownItems.Add("Configuration", null, (_, _) => Open(Path.Combine(directory, "WinOps.config")));
@@ -65,7 +67,7 @@ public sealed class TrayApplication : ApplicationContext
             if (_runner.IsBusy) { NotifyError("An action is still running. Restart when it completes."); return; }
             Application.Restart();
         });
-        var startupItem = new ToolStripMenuItem("Run at sign-in");
+        var startupItem = new ToolStripMenuItem("Run at login");
         startupItem.Click += (_, _) =>
         {
             try { if (File.Exists(StartupShortcut.ShortcutPath)) StartupShortcut.Uninstall(); else StartupShortcut.Install(); }
@@ -73,9 +75,10 @@ public sealed class TrayApplication : ApplicationContext
         };
         menu.Items.Add(startupItem);
         menu.Opening += (_, _) => { _foreground.Capture(); RefreshEditors(); startupItem.Checked = File.Exists(StartupShortcut.ShortcutPath); };
-        menu.Items.Remove(startupItem); menu.Items.Remove(restartItem); menu.Items.Remove(reloadItem);
-        menu.Items.Insert(1, startupItem); menu.Items.Insert(2, restartItem); menu.Items.Insert(3, reloadItem);
-        menu.Items.Insert(4, new ToolStripSeparator());
+        menu.Items.Remove(startupItem); menu.Items.Remove(_enabledItem); menu.Items.Remove(restartItem); menu.Items.Remove(reloadItem);
+        menu.Items.Insert(1, startupItem); menu.Items.Insert(2, _enabledItem);
+        menu.Items.Insert(3, restartItem); menu.Items.Insert(4, reloadItem);
+        menu.Items.Insert(5, new ToolStripSeparator());
         _tray = new NotifyIcon { Text = "WinOps — starting", Icon = AppIcons.Enabled, ContextMenuStrip = menu, Visible = true };
         _singleClick.Tick += (_, _) => { _singleClick.Stop(); Open(Path.Combine(directory, "WinOps.config")); };
         _tray.MouseClick += (_, e) =>

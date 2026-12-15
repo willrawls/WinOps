@@ -3,8 +3,8 @@
 ## TL;DR
 
 - Run WinOps from `C:\Data\code\local\WinOps`. Single-click the tray icon to edit configuration; double-click to reload; right-click for the menu.
-- **New → Hotkey / Hotkey+Mouse:** click a QWERTY key and any combination of Ctrl, Alt, Shift and Win. Only one regular key can be selected. **Clear** removes that key while keeping modifiers. Caps Lock is a regular key, for example `Ctrl+CapsLock`.
-- **Run** runs an action; **Edit** edits its C# source; **Template** changes future action copies. **Stopped** prevents new execution.
+- **Actions → New → Hotkey / Hotkey+Mouse:** click a QWERTY key and any combination of Ctrl, Alt, Shift and Win. Only one regular key can be selected. **Clear** removes that key while keeping modifiers. Caps Lock is a regular key, for example `Ctrl+CapsLock`.
+- **Actions → Run** runs an action; **Actions → Edit** edits its C# source; **Actions → Templates** changes future action copies. **Stopped** prevents new execution.
 - Write one class per `Actions/*.cs`, implementing `IWinOpsAction`; use `ActionContext` for paths, the captured window, notifications, logging and clipboard access. Save to compile/reload. See the programmer reference below.
 - One **slow startup UI Automation scan** begins after 10 seconds and never repeats that launch. Dialogs read its accumulated results without starting another scan. Undetected, inaccessible and later-opened application shortcuts stay **unverified**.
 - `WinOps.log` contains startup, shutdown, warnings and errors. Compilation failures retain the previous working action. NETGEAR/Bitdefender has blocked this application's behavior locally; pacing is not proof that the security alert is resolved. Leave security settings intact and review any new alert manually.
@@ -17,15 +17,15 @@ A .NET 11 Windows tray utility with configurable keyboard, mouse, folder, and fi
 2. Press **Ctrl + Shift + Alt + =** to move the foreground window to the other monitor. With more than two monitors, the action cycles left-to-right, then top-to-bottom. One monitor is a no-op. Maximized windows remain maximized.
 3. **Single-click** the tray icon to edit `WinOps.config`. There is a short delay so WinOps can distinguish a double-click. **Double-click** to reload without opening an editor. **Right-click** for the menu.
 4. The checked **Enabled** menu item means triggers can run. Click it to switch to unchecked **Stopped**. This releases keyboard hotkeys, blocks mouse/watch triggers, and discards pending watch events. An action already executing finishes. Click **Stopped** to enable again. This choice survives a restart.
-5. **Run at sign-in** controls the current user's Startup shortcut. It is enabled in the installed copy. No administrator rights are required.
+5. **Run at login** controls the current user's Startup shortcut. It is enabled in the installed copy. No administrator rights are required.
 
-The **Run** submenu lists every loaded action, including actions without a trigger. Hover to read its description and click to run it. An ellipsis means the action asks for a path; the dialog offers the appropriate file/folder browser and remembers the selected directory. Cancel runs nothing. Manual actions respect **Stopped**. Window actions target the application window used before opening the tray menu.
+The **Actions → Run** submenu lists every loaded action, including actions without a trigger. Hover to read its description and click to run it. An ellipsis means the action asks for a path; the dialog offers the appropriate file/folder browser and remembers the selected directory. Cancel runs nothing. Manual actions respect **Stopped**. Window actions target the application window used before opening the tray menu.
 
 The Run submenu displays configured keyboard/mouse shortcuts in an aligned column to the right of each action name. All assigned shortcuts are shown; watch-only or unbound actions have no keyboard shortcut text. These are display labels, not additional shortcut registrations.
 
 ## Tray menu and recent paths
 
-The top-level menu is ordered **Exit**, **Run at sign-in**, **Restart**, **Reload Now**, **Enabled/Stopped**, **Run**, **Edit**, **New**, **Template**, **Open**. Run lists actions and shows the trigger count as its final, disabled entry. While stopped, the count remains visible and action entries are disabled. Open contains Configuration, Actions folder, Log and Documentation.
+The top-level menu is ordered **Exit**, **Run at login**, **Enabled/Stopped**, **Restart**, **Reload Now**, **Actions**, **Open**. Actions contains **Templates**, **New**, **Edit**, and **Run**, in that order. Run lists actions and shows the trigger count as its final, disabled entry. While stopped, the count remains visible and action entries are disabled. Open contains Configuration, Actions folder, Log and Documentation.
 
 File/folder input prompts and watch setup use editable recent-path dropdowns. WinOps remembers the **last 10 accepted file paths and last 10 accepted folder paths**, shared across actions, with the most recently used first. Reusing a path promotes it without duplicating it. Browse or type a path, then Run/Create to remember it; canceled dialogs and unfinished edits are not added. Switch input kind to see the corresponding file/folder history.
 
@@ -54,7 +54,7 @@ Notepad/Notepad++ windows open on the monitor under the mouse when you request t
 
 ## Create a trigger through the tray menu
 
-Right-click the tray icon, open **New**, and choose:
+Right-click the tray icon, open **Actions → New**, and choose:
 
 | Menu item | Information requested | What runs the action |
 | --- | --- | --- |
@@ -103,11 +103,11 @@ public sealed class MyWatch : IWatchAction
 }
 ```
 
-`IWatchAction` extends `IWinOpsAction`. Watch templates provide `WatchPath` and `WatchInterval`; FileSystem is also a compatible general-purpose watch template. Selected values replace these properties in the copied source without changing the template. Edit them later through **Edit → action** and save to reload the path/interval. These source properties are authoritative; older actions without watch settings still use paths from WinOps.config.
+`IWatchAction` extends `IWinOpsAction`. Watch templates provide `WatchPath` and `WatchInterval`; FileSystem is also a compatible general-purpose watch template. Selected values replace these properties in the copied source without changing the template. Edit them later through **Actions → Edit → action** and save to reload the path/interval. These source properties are authoritative; older actions without watch settings still use paths from WinOps.config.
 
 A positive interval checks for changes periodically and runs only when a change is detected. Polling compares existence, immediate child names/types, sizes, and modification times. Zero uses immediate filesystem events with 350 ms burst coalescing. Stopped watches discard pending changes and resume with a fresh baseline. Polling reports created/changed/deleted paths; renames appear as name/existence changes. Inputs still arrive in `context.FolderPath` or `context.FilePath`.
 
-**Edit** lists active action source files, including files needing a compilation fix. **Template** lists templates. Both open code using the editor preference. Template edits affect future copies; action edits affect the running action after a successful reload. Open Action Documentation has been removed; `Actions.md` is still generated and can be opened directly.
+**Actions → Edit** lists active action source files, including files needing a compilation fix. **Actions → Templates** lists templates. Both open code using the editor preference. Template edits affect future copies; action edits affect the running action after a successful reload. Open Action Documentation has been removed; `Actions.md` is still generated and can be opened directly.
 
 ## Templates and action context
 
