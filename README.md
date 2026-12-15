@@ -366,14 +366,15 @@ Actions are trusted local C# code, not sandboxed scripts. Ordinary exception han
 Requires Windows and the .NET 11 SDK to build. The published x64 app requires the .NET 11 Windows Desktop Runtime. Roslyn is included; the SDK is not required for live action compilation.
 
 ```powershell
-dotnet build .\src\WinOps\WinOps.csproj -c Release -p:RestoreLockedMode=true
-dotnet run --project .\tests\WinOps.Tests\WinOps.Tests.csproj -c Release
-# Optional local UI/input tests; use dedicated test windows.
-dotnet run --project .\tests\WinOps.Tests\WinOps.Tests.csproj -c Release -- --ui --desktop
-# Exit the tray app first; existing config/actions are preserved.
+# Conservative local checks; no test/app binaries or action code are executed.
+.\Tools\Verify-Local.ps1 -RequireRunning
+# Optional production-only compilation (writes bin/obj, does not launch the app).
+.\Tools\Verify-Local.ps1 -Build -RequireRunning
+# Exit the tray app before publishing; existing config/actions are preserved.
 .\Publish.ps1
-.\tests\Smoke.ps1
 ```
+
+See [verification guidance](tests/VERIFICATION.md) for what each check establishes. The existing integration runner and smoke script remain **CI-only on this NETGEAR-protected computer**. Even the runner's default mode uses helper processes, dynamic action execution, global registrations and UI Automation. Omitting UI/desktop flags is not sufficient to isolate pure logic. The full suite continues running in GitHub's Windows CI, with rendered dialog images available for inspection.
 
 For CLI checks use `Start-Process -Wait -PassThru` because WinOps is a GUI executable. Exit the running copy before checking hotkey availability:
 
