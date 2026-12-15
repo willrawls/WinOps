@@ -16,15 +16,24 @@ public static class FileOpener
     // Capture the mouse monitor before launching: it may move while the editor initializes.
     public static void Open(string path, Action<string>? warning = null)
     {
-        var plan = Resolve(path, Directory.Exists(path), FindApplication, HasAssociation);
+        var directory = Directory.Exists(path);
+        if (!directory && !File.Exists(path)) throw new FileNotFoundException("File to open does not exist.", path);
         var target = Screen.FromPoint(Cursor.Position).WorkingArea;
-        var program = plan.UseShell ? AssociatedProgram(Path.GetExtension(path)) : plan.Program;
-        var placeEditor = !Directory.Exists(path) && program != null && EditorPlacement.IsEditor(program);
-        var before = placeEditor ? EditorPlacement.Windows() : null;
-        var info = new ProcessStartInfo(plan.Program) { UseShellExecute = plan.UseShell };
-        if (plan.Argument != null) info.ArgumentList.Add(plan.Argument);
-        using var process = Process.Start(info);
-        if (before != null) _ = EditorPlacement.FollowOpen(path, target, before, warning);
+        FileOpenPolicy.Open(path, directory, FindApplication, HasAssociation, Launch,
+            ex => ex is System.ComponentModel.Win32Exception native && FileOpenPolicy.IsUnavailableAssociation(native.NativeErrorCode), warning);
+
+        void Launch(FileOpenPlan plan)
+        {
+            // Resolve placement for each attempt: fallback may use Notepad++ even when the original
+            // shell handler was another editor. Disposing Process never closes the editor window.
+            var program = plan.UseShell ? AssociatedProgram(Path.GetExtension(path)) : plan.Program;
+            var placeEditor = !directory && program != null && EditorPlacement.IsEditor(program);
+            var before = placeEditor ? EditorPlacement.Windows() : null;
+            var info = new ProcessStartInfo(plan.Program) { UseShellExecute = plan.UseShell };
+            if (plan.Argument != null) info.ArgumentList.Add(plan.Argument);
+            using var process = Process.Start(info);
+            if (before != null) _ = EditorPlacement.FollowOpen(path, target, before, warning);
+        }
     }
 
     // Honor Windows App Paths, then PATH and common installation directories; do not assume Notepad++ is installed.

@@ -179,6 +179,15 @@ internal static class Program
             WindowGeometry.FitInWorkArea(new(0, 0, 2000, 900), new(-1280, -100, 1280, 720)), new Rectangle(-1280, -100, 1280, 720)));
         Test("Editor geometry centers a smaller rectangle", () => Equal(
             WindowGeometry.FitInWorkArea(new(8000, 9000, 600, 400), new(0, 0, 1920, 1080)), new Rectangle(660, 340, 600, 400)));
+        Test("Flyout bottom aligns with owner while preserving opening side", () => Equal(
+            WindowGeometry.BottomAlignedFlyout(new(1000, 750, 200, 100), new(800, 600, 200, 250), new(0, 0, 1920, 1080)), new Rectangle(1000, 750, 200, 100)));
+        Test("Flyout alignment corrects Windows top-aligned placement", () => Equal(
+            WindowGeometry.BottomAlignedFlyout(new(1000, 820, 200, 100), new(800, 600, 200, 250), new(0, 0, 1920, 1080)), new Rectangle(1000, 750, 200, 100)));
+        Test("Flyout clamps on negative-origin monitors and below taskbars", () => Equal(
+            WindowGeometry.BottomAlignedFlyout(new(-1400, 0, 200, 100), new(-1200, 600, 200, 250), new(-1280, -100, 1280, 720)), new Rectangle(-1280, 520, 200, 100)));
+        Test("Oversized flyout stays at work area origin", () => Equal(
+            WindowGeometry.BottomAlignedFlyout(new(200, 400, 2000, 1500), new(20, 20, 200, 200), new(0, 0, 1280, 720)), new Rectangle(0, 0, 2000, 1500)));
+
     }
 
     private static void Documentation()
@@ -213,6 +222,60 @@ internal static class Program
         {
             Equal(FileOpenPolicy.IsEditor("Notepad.exe"), true); Equal(FileOpenPolicy.IsEditor(P("notepad++.exe")), true); Equal(FileOpenPolicy.IsEditor("MarkText.exe"), false);
         });
+        Test("Broken Markdown association retries MarkText with the original path", () =>
+        {
+            var calls = new List<FileOpenPlan>(); var warnings = new List<string>(); var failure = new Exception("Removed handler");
+            FileOpenPolicy.Open(P("guide.md"), false, name => P(name), _ => true,
+                plan => { calls.Add(plan); if (plan.UseShell) throw failure; }, ex => ex == failure, warnings.Add);
+            Equal(calls.Count, 2); Equal(calls[0], new FileOpenPlan(P("guide.md"), null, true));
+            Equal(calls[1], new FileOpenPlan(P("MarkText.exe"), P("guide.md"), false)); Equal(warnings.Count, 1);
+        });
+        Test("Broken Markdown association falls back to Notepad++ then Notepad", () =>
+        {
+            foreach (var installed in new[] { true, false })
+            {
+                var calls = new List<FileOpenPlan>();
+                FileOpenPolicy.Open(P("guide.MD"), false, name => installed && name == "notepad++.exe" ? P(name) : null, _ => true,
+                    plan => { calls.Add(plan); if (plan.UseShell) throw new Exception(); }, _ => true);
+                Equal(calls.Count, 2); Equal(calls[1].Program, installed ? P("notepad++.exe") : "notepad.exe");
+            }
+        });
+        Test("Working Markdown association launches once without editor lookup", () =>
+        {
+            var calls = 0;
+            FileOpenPolicy.Open(P("guide.md"), false, _ => throw new Exception("Unexpected lookup"), _ => true, _ => calls++, _ => true);
+            Equal(calls, 1);
+        });
+        Test("Access denied does not trigger an editor fallback", () =>
+        {
+            var calls = 0;
+            Throws<UnauthorizedAccessException>(() => FileOpenPolicy.Open(P("guide.md"), false, _ => throw new Exception("Unexpected lookup"), _ => true,
+                _ => { calls++; throw new UnauthorizedAccessException(); }, _ => false));
+            Equal(calls, 1);
+        });
+        Test("Folder and non-Markdown launch failures are never retried", () =>
+        {
+            foreach (var folder in new[] { true, false })
+            {
+                var calls = 0;
+                Throws<InvalidOperationException>(() => FileOpenPolicy.Open(P(folder ? "directory.md" : "file.cs"), folder, _ => null, _ => true,
+                    _ => { calls++; throw new InvalidOperationException(); }, _ => true));
+                Equal(calls, 1);
+            }
+        });
+        Test("Fallback failure propagates without an infinite retry", () =>
+        {
+            var calls = 0;
+            Throws<InvalidOperationException>(() => FileOpenPolicy.Open(P("guide.md"), false, _ => null, _ => true,
+                _ => { calls++; throw new InvalidOperationException(); }, _ => true));
+            Equal(calls, 2);
+        });
+        Test("Association error classification includes the observed COM error but excludes access denial", () =>
+        {
+            foreach (var code in new[] { 2, 3, 1155, unchecked((int)0x800401F5), unchecked((int)0x80040154) }) Equal(FileOpenPolicy.IsUnavailableAssociation(code), true);
+            Equal(FileOpenPolicy.IsUnavailableAssociation(5), false); Equal(FileOpenPolicy.IsUnavailableAssociation(0), false);
+        });
+
     }
 
     private static void Execution()

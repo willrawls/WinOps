@@ -52,6 +52,7 @@ public sealed class TrayApplication : ApplicationContext
             newMenu.DropDownItems.Add(NewTriggerDialog.DisplayName(kind), null, (_, _) => NewTrigger(kind));
         // Keep action operations together, in the order shown to users.
         var actionOperations = new ToolStripMenuItem("Actions");
+        MenuPlacement.AlignBottom(actionOperations);
         actionOperations.DropDownItems.AddRange([_editTemplateMenu, newMenu, _editMenu, _actionsMenu]);
         var openMenu = new ToolStripMenuItem("Open");
         menu.Items.Add(openMenu);

@@ -2,7 +2,7 @@
 
 ## What we have observed
 
-NETGEAR blocked `WinOps.Tests.exe` and later blocked the production app while its former automatic scan was being invoked. The detection message did not identify an exact API or test assertion. An earlier paced startup scan completed on this computer with the app still running and no new warnings/errors in WinOps.log. After the Core/menu update, the app loaded nine bindings, then disappeared during the startup scan without a warning/error or shutdown entry. No matching application crash event was found. The cause of that exit is unconfirmed; the successful earlier launch is not a guarantee of future antivirus decisions.
+NETGEAR blocked `WinOps.Tests.exe` and later blocked the production app while its former automatic scan was being invoked. The detection message did not identify an exact API or test assertion. An earlier paced startup scan completed on this computer with the app still running and no new warnings/errors in WinOps.log. The later Core/menu launch was incorrectly reported as having exited: the restricted tool context could not observe the desktop process and read stale status. Verification from the normal desktop context confirmed the same PID still running after the one-shot scan completed (nine bindings, nine advertised shortcut entries, incomplete coverage). An unobservable PID alone does not establish a crash or antivirus termination.
 
 Bitdefender's [Advanced Threat Defense documentation](https://www.bitdefender.com/consumer/support/answer/2024/) describes behavior-based scoring across processes. We cannot certify that a particular test will never trigger it or infer that slower execution alone resolved the original detection.
 

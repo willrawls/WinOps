@@ -92,8 +92,8 @@ if (Test-Path -LiteralPath $statusPath) {
         $status = (Read-SharedText $statusPath) | ConvertFrom-Json
         $app = Get-Process -Id $status.ProcessId -ErrorAction SilentlyContinue
         if (!$app) {
-            if ($RequireRunning) { throw 'The status file belongs to a process that is no longer running.' }
-            'Status JSON parses; app is stopped (no process was launched).'
+            if ($RequireRunning) { throw 'Cannot observe the status PID from this context. The app may be stopped or hidden by process/sandbox restrictions; verify from the normal desktop user session.' }
+            'Status JSON parses; the status PID is not visible here. App stopped versus restricted visibility is unverified; no process was launched.'
         } else {
             if ($app.Path -ne (Join-Path $ProjectRoot 'WinOps.exe')) { throw 'Status PID belongs to a different executable.' }
             if ($status.LastError) { throw ('Last reload failed: ' + $status.LastError) }

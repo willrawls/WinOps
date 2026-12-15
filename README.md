@@ -25,7 +25,7 @@ The Run submenu displays configured keyboard/mouse shortcuts in an aligned colum
 
 ## Tray menu and recent paths
 
-The top-level menu is ordered **Exit**, **Run at login**, **Enabled/Stopped**, **Restart**, **Reload Now**, **Open**, **Actions**. Actions contains **Templates**, **New**, **Edit**, and **Run**, in that order. Run lists actions and shows the trigger count as its final, disabled entry. While stopped, the count remains visible and action entries are disabled. Open contains Configuration, Actions folder, Log and Documentation.
+The top-level menu is ordered **Exit**, **Run at login**, **Enabled/Stopped**, **Restart**, **Reload Now**, **Open**, **Actions**. Actions contains **Templates**, **New**, **Edit**, and **Run**, in that order. Run lists actions and shows the trigger count as its final, disabled entry. While stopped, the count remains visible and action entries are disabled. Open contains Configuration, Actions folder, Log and Documentation. The Actions flyout aligns its bottom edge with the main tray menu and stays within the monitor work area.
 
 File/folder input prompts and watch setup use editable recent-path dropdowns. WinOps remembers the **last 10 accepted file paths and last 10 accepted folder paths**, shared across actions, with the most recently used first. Reusing a path promotes it without duplicating it. Browse or type a path, then Run/Create to remember it; canceled dialogs and unfinished edits are not added. Switch input kind to see the corresponding file/folder history.
 
@@ -323,6 +323,8 @@ public void Execute(ActionContext context)
 | `CopyText(text)` | Copies text through the host's UI/STA thread |
 
 Use `Encoding.UTF8` for text I/O. Templates are examples and are not active actions until copied into `Actions` and bound. Saving a template does not change actions already created from it. Sources compile independently, so each action includes its own helpers and explicit using statements. Extra dependency packages and shared source files are not supported in this version.
+
+A registered Markdown handler is tried first. If Windows reports that its handler is missing or unregistered, WinOps logs a warning and retries with MarkText, then Notepad++ or Notepad. Access-denied and unrelated failures are reported without an editor retry.
 
 ## Configuration format
 

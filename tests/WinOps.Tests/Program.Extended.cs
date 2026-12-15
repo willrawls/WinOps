@@ -274,6 +274,13 @@ internal static partial class Program
             Equal(actionOperations.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.Text == "Edit").DropDownItems.Count, 1);
             Equal(actionOperations.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.Text == "Templates").DropDownItems.Count, 3);
             Equal(string.Join('|', newMenu.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)), "Hotkey|Hotkey+Mouse|Watch Folder|Watch File");
+            // Exercise actual WinForms screen placement in CI only, after the flyout is laid out.
+            var area = Screen.PrimaryScreen!.WorkingArea;
+            menu.Show(new Point(area.Left + 40, area.Bottom - 320));
+            actionOperations.ShowDropDown(); Application.DoEvents();
+            Equal(actionOperations.DropDown.Bounds.Bottom, menu.Bounds.Bottom);
+            Equal(area.Contains(actionOperations.DropDown.Bounds), true);
+            actionOperations.HideDropDown(); menu.Close();
             PostMessage(window.Handle, 0x312, 1, 0);
             PumpUntil(() => File.Exists(marker));
             var before = File.ReadAllText(marker);

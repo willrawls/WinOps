@@ -16,6 +16,13 @@ public static class WindowGeometry
             target.Top + (int)Math.Round(yRatio * (target.Height - height)), width, height);
     }
 
+    // Preserve Windows' horizontal opening direction, align the flyout's bottom with its owner,
+    // then clamp against taskbars/negative-origin monitors. Oversized flyouts stay at the work-area origin.
+    public static Rectangle BottomAlignedFlyout(Rectangle flyout, Rectangle owner, Rectangle workArea) => new(
+        Math.Clamp(flyout.Left, workArea.Left, Math.Max(workArea.Left, workArea.Right - flyout.Width)),
+        Math.Clamp(owner.Bottom - flyout.Height, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - flyout.Height)),
+        flyout.Width, flyout.Height);
+
     public static Rectangle FitInWorkArea(Rectangle window, Rectangle target) => new(
         target.Left + (target.Width - Math.Min(window.Width, target.Width)) / 2,
         target.Top + (target.Height - Math.Min(window.Height, target.Height)) / 2,
