@@ -14,7 +14,7 @@ public static class ActionDocumentationRenderer
     public static string Render(IEnumerable<ActionMetadata> actions, IReadOnlyList<Binding> bindings)
     {
         var text = new StringBuilder("# WinOps actions\n\n");
-        text.Append("## TL;DR\n\nUse **Actions → Run** to run an action, **Actions → Edit** to edit its source, and **New** to create triggers. Save action source to compile/reload; failures go to WinOps.log. The QWERTY selector accepts one regular key plus any supported modifiers; Clear removes the regular key. The slow UI Automation scan runs once at startup; missing shortcut information remains unverified. See [README.md](README.md) for the programmer API and full instructions.\n\n");
+        text.Append("## TL;DR\n\nUse **Actions → Run** to run an action, **Actions → Edit** to edit its source, and **Actions → New** to create triggers. Save action source to compile/reload; failures go to WinOps.log. The QWERTY selector accepts one regular key plus any supported modifiers; Clear removes the regular key. The slow UI Automation scan runs once at startup; missing shortcut information remains unverified. See [README.md](README.md) for the programmer API and full instructions.\n\n");
         text.Append("[Programmer API](docs/WinOps-API.md) · [Mouse recording/playback](docs/WinOps-Extras.md).\n\n");
         text.Append("Generated from the last successfully loaded configuration and action files.\n\n");
         text.Append("The tray's **Actions → Run** submenu lists every loaded action, including unbound ones. Click an action to run it; actions requiring a path open a file/folder input dialog with Browse. Descriptions below come from each action's read-only `Description` property.\n\n");

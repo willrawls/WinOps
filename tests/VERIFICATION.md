@@ -60,4 +60,6 @@ Keep the following in CI while the local detection remains unresolved:
 
 The former algorithmic checks have moved out of the Windows runner into the independent Core unit suite. Integration checks still exercise boundaries such as persisted history, documentation writes, dynamic action compilation with the shared Core assembly, and actual native registrations. We will not retry the quarantined integration executable, rename it, invoke it indirectly, or disable protection to run selected methods locally.
 
+The Windows CI command includes `--extras-desktop`: its dedicated window receives synthetic test clicks, captures them with the explicit recorder, and verifies playback delivery. It also checks capture timeout/cancellation, file round trips and shared helpers. None of these native scenarios run locally.
+
 The current Windows CI workflow runs the behavioral checks and publishes PNG dialog previews. No local check above substitutes for those tests or proves that an antivirus detection was a false positive.

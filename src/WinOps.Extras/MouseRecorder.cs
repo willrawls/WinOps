@@ -82,14 +82,24 @@ public static class MouseRecorder
                 catch (Exception ex) { Failure = ex; ExitThread(); }
                 return CallNextHookEx(_hook, code, message, data);
             };
-            _hook = SetWindowsHookEx(14, _callback, GetModuleHandle(null), 0);
-            if (_hook == 0) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot begin mouse recording.");
             _timer = new System.Windows.Forms.Timer { Interval = 25 };
-            _timer.Tick += (_, _) =>
+            try
             {
-                if (cancellationToken.IsCancellationRequested || Native.EscapeDown || _clock.Elapsed >= options.MaximumDuration || _builder.Count >= options.MaximumClicks) ExitThread();
-            };
-            _timer.Start();
+                _hook = SetWindowsHookEx(14, _callback, GetModuleHandle(null), 0);
+                if (_hook == 0) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot begin mouse recording.");
+                _timer.Tick += (_, _) =>
+                {
+                    if (cancellationToken.IsCancellationRequested || Native.EscapeDown || _clock.Elapsed >= options.MaximumDuration || _builder.Count >= options.MaximumClicks) ExitThread();
+                };
+                _timer.Start();
+            }
+            catch
+            {
+                // A constructor failure does not reach Dispose: release anything installed so far here.
+                _timer.Dispose();
+                if (_hook != 0) { UnhookWindowsHookEx(_hook); _hook = 0; }
+                throw;
+            }
         }
         protected override void Dispose(bool disposing)
         {
