@@ -32,7 +32,7 @@ Invoke-LocalCheck 'Project XML' {
         try { $document = [Xml.XmlDocument]::new(); $document.XmlResolver = $null; $document.Load($reader) }
         finally { $reader.Dispose() }
     }
-    'Both project files parse; neither project was executed.'
+    'All four project files parse; no project was executed.'
 }
 Invoke-LocalCheck 'PowerShell syntax' {
     $scripts = @(Get-ChildItem -LiteralPath $ProjectRoot -File -Filter '*.ps1') +
@@ -57,7 +57,7 @@ Invoke-LocalCheck 'Installed runtime hashes' {
         $published = (Get-FileHash -LiteralPath (Join-Path $ProjectRoot "publish\$name")).Hash
         if ($installed -ne $published) { throw "Installed file differs from publish output: $name" }
     }
-    'All five installed runtime files match publish output.'
+    'All six installed runtime files match publish output.'
 }
 Invoke-LocalCheck 'Dialog preferences' {
     $path = Join-Path $ProjectRoot 'WinOps.dialogs.json'
