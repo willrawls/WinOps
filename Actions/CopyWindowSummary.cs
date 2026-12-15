@@ -17,18 +17,13 @@ public sealed class CopyWindowSummary : IWinOpsAction
     // Execute runs on the serialized worker. Use context.CopyText for STA clipboard work.
     public void Execute(ActionContext context)
     {
-        var window = context.ForegroundWindow;
-        if (window == 0 || !GetWindowRect(window, out var rect))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "Select an application window first.");
-        var title = new StringBuilder(2048); GetWindowText(window, title, title.Capacity);
-        GetWindowThreadProcessId(window, out var processId);
+        var window = WindowTools.RequireApplicationWindow(context.ForegroundWindow);
+        var rect = WindowTools.GetBounds(window);
+        var title = WindowTools.GetTitle(window);
+        var processId = WindowTools.GetProcessId(window);
         using var process = Process.GetProcessById((int)processId);
         var mouse = Cursor.Position;
-        context.CopyText($"Window: {title}\nProcess: {process.ProcessName} ({processId})\nHandle: 0x{window:X}\nBounds: {rect.Left}, {rect.Top}; {rect.Right - rect.Left} x {rect.Bottom - rect.Top}\nMouse: {mouse.X}, {mouse.Y}");
+        context.CopyText($"Window: {title}\nProcess: {process.ProcessName} ({processId})\nHandle: 0x{window:X}\nBounds: {rect.Left}, {rect.Top}; {rect.Width} x {rect.Height}\nMouse: {mouse.X}, {mouse.Y}");
         context.Notify("Window details copied to the clipboard.");
     }
-    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int length);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
 }

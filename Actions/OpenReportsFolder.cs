@@ -13,7 +13,7 @@ public sealed class OpenReportsFolder : IWinOpsAction
     // Execute runs on the serialized worker. Use context.CopyText for STA clipboard work.
     public void Execute(ActionContext context)
     {
-        var path = Path.Combine(context.DataDirectory, "Reports"); Directory.CreateDirectory(path);
+        var path = context.EnsureReportsDirectory();
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 }

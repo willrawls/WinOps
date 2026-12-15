@@ -12,6 +12,8 @@ Bitdefender's [Advanced Threat Defense documentation](https://www.bitdefender.co
 dotnet run --project tests/WinOps.UnitTests/WinOps.UnitTests.csproj -c Release
 ```
 
+Sequence validation/JSON/timing/coordinate transforms and effect-injected playback ordering/cancellation also run in Core. The unit project explicitly rejects a reference to the native WinOps.Extras assembly. It never records or replays desktop clicks.
+
 These are behavioral assertions against the same implementation used by the app, not syntax or health checks. The suite covers parser validation and round trips, exact mouse matching, binding conflicts, common-shortcut risk data, advertised-shortcut text, immutable recent-path ordering/removal/capacity, documentation content, editor lookup precedence, execution epochs, and monitor rectangle math.
 
 `WinOps.UnitTests` references only `WinOps.Core` (`net11.0`). Core has no Windows host, WinForms/WPF/UI Automation, Roslyn, native imports, filesystem watcher, or process-launch dependencies. Test keyboard-state/editor lookups use in-memory delegates. Paths are hypothetical strings: the tests do not read/write files, scan applications, reserve keys, install hooks, compile actions, invoke helpers or launch editors. The package-free runner executes all assertions in its own process and returns nonzero on failure; it does not use a separate test-host process. Architecture assertions check the assembly reference boundary and prohibit native imports in Core. Review those guards when extending the suite.
@@ -34,7 +36,7 @@ Without `-RequireRunning`, the script can inspect available files without starti
 | --- | --- | --- |
 | Project XML / manifest JSON parsing | Files can be read and parsed by their real parsers | Correct application behavior |
 | PowerShell syntax parsing | Scripts have valid syntax without executing their contents | That every script branch succeeds |
-| Installed/published hashes | The primary installed runtime files, including Core, match the latest local publish output | That the app cannot be flagged by antivirus |
+| Installed/published hashes | The primary installed runtime files, including Core and Extras, match the latest local publish output | That the app cannot be flagged by antivirus |
 | Preferences data inspection | Any existing recent-path arrays meet their size, path and uniqueness invariants | Persistence/GUI behavior; ordering/deletion rules have separate local unit tests |
 | Live PID/path and health JSON | The installed process is alive; its reload and one-shot scan status are visible | That every application's private shortcuts were discoverable |
 | Log inspection | Warning/error counts since the latest startup | NETGEAR's own event history |

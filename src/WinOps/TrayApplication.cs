@@ -43,7 +43,7 @@ public sealed class TrayApplication : ApplicationContext
         _runner = new ActionRunner(log, message => Post(() => NotifyError(message)));
         var menu = new ContextMenuStrip { ShowItemToolTips = true };
         _enabledItem.Click += (_, _) => ToggleEnabled();
-        menu.Items.Add("Exit", null, (_, _) => ExitThread());
+        var exitItem = menu.Items.Add("Exit", null, (_, _) => ExitThread());
         menu.Items.Add(_enabledItem);
         _actionsMenu.DropDownItems.Add(_status);
         RefreshEditors();
@@ -79,6 +79,9 @@ public sealed class TrayApplication : ApplicationContext
         menu.Items.Insert(1, startupItem); menu.Items.Insert(2, _enabledItem);
         menu.Items.Insert(3, restartItem); menu.Items.Insert(4, reloadItem);
         menu.Items.Insert(5, new ToolStripSeparator());
+        menu.Items.Remove(exitItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(exitItem);
         _tray = new NotifyIcon { Text = "WinOps — starting", Icon = AppIcons.Enabled, ContextMenuStrip = menu, Visible = true };
         _singleClick.Tick += (_, _) => { _singleClick.Stop(); Open(Path.Combine(directory, "WinOps.config")); };
         _tray.MouseClick += (_, e) =>

@@ -25,14 +25,14 @@ function Invoke-LocalCheck([string]$Name, [scriptblock]$Action) {
 }
 
 Invoke-LocalCheck 'Project XML' {
-    foreach ($relative in @('src\WinOps\WinOps.csproj', 'src\WinOps.Core\WinOps.Core.csproj', 'tests\WinOps.UnitTests\WinOps.UnitTests.csproj', 'tests\WinOps.Tests\WinOps.Tests.csproj')) {
+    foreach ($relative in @('src\WinOps\WinOps.csproj', 'src\WinOps.Core\WinOps.Core.csproj', 'src\WinOps.Extras\WinOps.Extras.csproj', 'tests\WinOps.UnitTests\WinOps.UnitTests.csproj', 'tests\WinOps.Tests\WinOps.Tests.csproj')) {
         # Parse project data without evaluating MSBuild targets or resolving external XML entities.
         $settings = [Xml.XmlReaderSettings]::new(); $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
         $reader = [Xml.XmlReader]::Create((Join-Path $ProjectRoot $relative), $settings)
         try { $document = [Xml.XmlDocument]::new(); $document.XmlResolver = $null; $document.Load($reader) }
         finally { $reader.Dispose() }
     }
-    'All four project files parse; no project was executed.'
+    'All five project files parse; no project was executed.'
 }
 Invoke-LocalCheck 'PowerShell syntax' {
     $scripts = @(Get-ChildItem -LiteralPath $ProjectRoot -File -Filter '*.ps1') +
@@ -52,12 +52,12 @@ Invoke-LocalCheck 'Runtime/package JSON' {
     'Package lock and installed runtime manifests parse.'
 }
 Invoke-LocalCheck 'Installed runtime hashes' {
-    foreach ($name in @('WinOps.exe', 'WinOps.dll', 'WinOps.Core.dll', 'WinOps.deps.json', 'WinOps.runtimeconfig.json', 'WinOps.pdb')) {
+    foreach ($name in @('WinOps.exe', 'WinOps.dll', 'WinOps.Core.dll', 'WinOps.Extras.dll', 'WinOps.deps.json', 'WinOps.runtimeconfig.json', 'WinOps.pdb')) {
         $installed = (Get-FileHash -LiteralPath (Join-Path $ProjectRoot $name)).Hash
         $published = (Get-FileHash -LiteralPath (Join-Path $ProjectRoot "publish\$name")).Hash
         if ($installed -ne $published) { throw "Installed file differs from publish output: $name" }
     }
-    'All six installed runtime files match publish output.'
+    'All seven installed runtime files match publish output.'
 }
 Invoke-LocalCheck 'Dialog preferences' {
     $path = Join-Path $ProjectRoot 'WinOps.dialogs.json'

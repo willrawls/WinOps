@@ -23,7 +23,7 @@ jobs:
         with:
           dotnet-version: '11.0.x'
       - run: dotnet build src/WinOps/WinOps.csproj -c Release -p:RestoreLockedMode=true
-      - run: dotnet run --project tests/WinOps.Tests/WinOps.Tests.csproj -c Release -- --ui
+      - run: dotnet run --project tests/WinOps.Tests/WinOps.Tests.csproj -c Release -- --ui --extras-desktop
       # Rendered dialog images allow visual review without executing quarantined local binaries.
       - uses: actions/upload-artifact@v4
         if: always()

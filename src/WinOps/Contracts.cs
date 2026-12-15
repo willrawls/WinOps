@@ -29,6 +29,13 @@ public sealed record ActionContext(nint ForegroundWindow, Action<string> Log)
     public TriggerKind TriggerKind { get; init; } = TriggerKind.Hotkey;
     public bool IsManual { get; init; }
     public string DataDirectory { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents", "WinOps");
+    /// <summary>Create/return the shared Reports directory. Call explicitly during Execute, never from metadata getters.</summary>
+    public string EnsureReportsDirectory()
+    {
+        var path = Path.Combine(DataDirectory, "Reports");
+        Directory.CreateDirectory(path);
+        return path;
+    }
     // Paths come from declared-input dialogs or watches, and can disappear between dispatch and execution.
     public string? FolderPath { get; init; }
     public string? FilePath { get; init; }

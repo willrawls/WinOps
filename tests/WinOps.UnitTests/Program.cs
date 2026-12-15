@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Reflection;
 using WinOps;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _passed, _failed;
     // These are hypothetical input strings. No file or directory is created or tested for existence.
@@ -13,7 +13,7 @@ internal static class Program
 
     private static int Main()
     {
-        Architecture(); Parsing(); Matching(); History(); Geometry(); Documentation(); EditorPolicy(); Execution();
+        Architecture(); ExtrasLogic(); Parsing(); Matching(); History(); Geometry(); Documentation(); EditorPolicy(); Execution();
         Console.WriteLine($"{_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
     }
@@ -24,7 +24,7 @@ internal static class Program
         {
             foreach (var assembly in new[] { typeof(Hotkey).Assembly, typeof(Program).Assembly })
             foreach (var name in assembly.GetReferencedAssemblies().Select(reference => reference.Name!))
-                if (name is "WinOps" or "WinOps.Tests" or "System.Windows.Forms" or "WindowsBase" or "PresentationCore" or "PresentationFramework" or "System.Diagnostics.Process" or "System.IO.FileSystem.Watcher"
+                if (name is "WinOps" or "WinOps.Tests" or "WinOps.Extras" or "System.Windows.Forms" or "WindowsBase" or "PresentationCore" or "PresentationFramework" or "System.Diagnostics.Process" or "System.IO.FileSystem.Watcher"
                     || name.StartsWith("UIAutomation", StringComparison.Ordinal) || name.StartsWith("Microsoft.CodeAnalysis", StringComparison.Ordinal))
                     throw new Exception("Forbidden unit dependency: " + name);
         });

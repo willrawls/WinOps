@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+Programmers: [WinOps.dll API](docs/WinOps-API.md) · [WinOps.Extras.dll](docs/WinOps-Extras.md) · [action code audit](docs/Action-Refactoring.md)
+
 - Run WinOps from `C:\Data\code\local\WinOps`. Single-click the tray icon to edit configuration; double-click to reload; right-click for the menu.
 - **Actions → New → Hotkey / Hotkey+Mouse:** click a QWERTY key and any combination of Ctrl, Alt, Shift and Win. Only one regular key can be selected. **Clear** removes that key while keeping modifiers. Caps Lock is a regular key, for example `Ctrl+CapsLock`.
 - **Actions → Run** runs an action; **Actions → Edit** edits its C# source; **Actions → Templates** changes future action copies. **Stopped** prevents new execution.
@@ -25,7 +27,7 @@ The Run submenu displays configured keyboard/mouse shortcuts in an aligned colum
 
 ## Tray menu and recent paths
 
-The top-level menu is ordered **Exit**, **Run at login**, **Enabled/Stopped**, **Restart**, **Reload Now**, **Open**, **Actions**. Actions contains **Templates**, **New**, **Edit**, and **Run**, in that order. Run lists actions and shows the trigger count as its final, disabled entry. While stopped, the count remains visible and action entries are disabled. Open contains Configuration, Actions folder, Log and Documentation. The Actions flyout aligns its bottom edge with the main tray menu and stays within the monitor work area.
+The top-level menu is ordered **Run at login**, **Enabled/Stopped**, **Restart**, **Reload Now**, **Open**, **Actions**, **Exit**. Actions contains **Templates**, **New**, **Edit**, and **Run**, in that order. Run lists actions and shows the trigger count as its final, disabled entry. While stopped, the count remains visible and action entries are disabled. Open contains Configuration, Actions folder, Log and Documentation. The Actions flyout aligns its bottom edge with the main tray menu and stays within the monitor work area.
 
 File/folder input prompts and watch setup use editable recent-path dropdowns. WinOps remembers the **last 10 accepted file paths and last 10 accepted folder paths**, shared across actions, with the most recently used first. Reusing a path promotes it without duplicating it. Browse or type a path, then Run/Create to remember it; canceled dialogs and unfinished edits are not added. Switch input kind to see the corresponding file/folder history.
 
@@ -45,6 +47,8 @@ Run `Initialize-Samples.ps1` once when using a fresh checkout; publishing also r
 | `OpenReportsFolder` | FileSystem | Ctrl+Shift+Alt+R | None |
 | `FolderSnapshot` | FileSystem | Ctrl+Shift+Alt+S; watches the sample Inbox | Folder |
 | `FileFingerprint` | FileSystem | Ctrl+Shift+Alt+H; watches the sample Notes.txt | File |
+| `RecordMouseClicks` | Mouse | Unbound; use Actions → Run | None; Escape stops, 60-second limit |
+| `PlayMouseClicks` | Mouse | Unbound; use Actions → Run | Recorded JSON file; Escape cancels |
 
 Folder snapshots list immediate children, sizes, and UTC modification times. File fingerprints record SHA-256, size, and deletion/recreation. Both write JSON reports in `%USERPROFILE%\Documents\WinOps\Reports` and leave source files unchanged. Automatic watch updates are quiet; manual/hotkey runs notify you when a report is ready. Use `OpenReportsFolder` to review them. Current bindings and descriptions are generated into `Actions.md` from the loaded configuration and code.
 
@@ -322,7 +326,7 @@ public void Execute(ActionContext context)
 | `Notify(message)` | Shows an informational tray notification without logging routine success |
 | `CopyText(text)` | Copies text through the host's UI/STA thread |
 
-Use `Encoding.UTF8` for text I/O. Templates are examples and are not active actions until copied into `Actions` and bound. Saving a template does not change actions already created from it. Sources compile independently, so each action includes its own helpers and explicit using statements. Extra dependency packages and shared source files are not supported in this version.
+Use `Encoding.UTF8` for text I/O. Templates are examples and are not active actions until copied into `Actions` and bound. Saving a template does not change actions already created from it. Sources compile independently, so each action includes its own helpers and explicit using statements. The built-in WinOps, Core and Extras assemblies are referenced automatically. Extra dependency packages and shared loose source files are not loaded automatically.
 
 A registered Markdown handler is tried first. If Windows reports that its handler is missing or unregistered, WinOps logs a warning and retries with MarkText, then Notepad++ or Notepad. Access-denied and unrelated failures are reported without an editor retry.
 
@@ -382,7 +386,7 @@ dotnet run --project tests/WinOps.UnitTests/WinOps.UnitTests.csproj -c Release
 
 `src/WinOps.Core` contains the production parser, mouse matching, binding conflict rules, advertised-shortcut text matching, common shortcut risks, recent-path ordering, documentation rendering, editor-selection policy, execution gate, and rectangle math. The host calls these same implementations; the tests do not copy them. Injected keyboard-state/application-lookup functions supply test data without accessing Windows. Path operations manipulate strings without opening files.
 
-`tests/WinOps.UnitTests` is a package-free assertion runner with a nonzero exit code on failure. It references only Core and uses the standard .NET runtime, without a test-host child process. Architecture assertions reject app/desktop/compiler/process-launch references and native imports. GitHub runs it on Windows and Linux. `WinOps.Core.dll` ships beside the host and is shared with dynamically compiled actions.
+`tests/WinOps.UnitTests` is a package-free assertion runner with a nonzero exit code on failure. It references only Core and uses the standard .NET runtime, without a test-host child process. Architecture assertions reject app/desktop/compiler/process-launch references and native imports. GitHub runs it on Windows and Linux. `WinOps.Core.dll` and `WinOps.Extras.dll` ship beside the host and is shared with dynamically compiled actions.
 
 See [verification guidance](tests/VERIFICATION.md) for what each check establishes. The existing integration runner and smoke script remain **CI-only on this NETGEAR-protected computer**. Even the runner's default mode uses helper processes, dynamic action execution, global registrations and UI Automation. Omitting UI/desktop flags is not sufficient to isolate pure logic. The separate integration suite continues running in GitHub's Windows CI, with rendered dialog images available for inspection.
 

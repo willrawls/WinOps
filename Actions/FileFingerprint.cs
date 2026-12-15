@@ -31,7 +31,7 @@ public sealed class FileFingerprint : IWatchAction
             using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             size = input.Length; hash = Convert.ToHexString(SHA256.HashData(input));
         }
-        var reports = Path.Combine(context.DataDirectory, "Reports"); Directory.CreateDirectory(reports);
+        var reports = context.EnsureReportsDirectory();
         // Keep generated output outside the watched source to avoid feeding report writes back into the watch.
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(file.ToUpperInvariant())))[..12];
         var path = Path.Combine(reports, "FileFingerprint-" + key + ".json");

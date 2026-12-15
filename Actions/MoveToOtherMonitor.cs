@@ -25,7 +25,7 @@ public sealed class MoveToOtherMonitor : IWinOpsAction
     public void Execute(ActionContext context)
     {
         var window = context.ForegroundWindow;
-        if (window == 0 || !IsWindow(window) || window == GetDesktopWindow() || window == GetShellWindow()) return;
+        if (!WindowTools.IsApplicationWindow(window)) return;
         var screens = Screen.AllScreens.OrderBy(s => s.Bounds.Left).ThenBy(s => s.Bounds.Top)
             .ThenBy(s => s.DeviceName, StringComparer.Ordinal).ToArray();
         if (screens.Length < 2) { context.Log("Only one monitor is connected; no move needed."); return; }
@@ -45,8 +45,7 @@ public sealed class MoveToOtherMonitor : IWinOpsAction
         }
         else
         {
-            Check(GetWindowRect(window, out var rect), "GetWindowRect");
-            normal = rect.ToRectangle();
+            normal = WindowTools.GetBounds(window);
         }
         var scale = MonitorDpi(target) / (double)MonitorDpi(source);
         var destination = MapRectangle(normal, source.WorkingArea, target.WorkingArea, scale);
@@ -94,12 +93,9 @@ public sealed class MoveToOtherMonitor : IWinOpsAction
     }
 
     [DllImport("user32.dll")] private static extern bool IsWindow(nint window);
-    [DllImport("user32.dll")] private static extern nint GetDesktopWindow();
-    [DllImport("user32.dll")] private static extern nint GetShellWindow();
     [DllImport("user32.dll")] private static extern bool IsZoomed(nint window);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool GetWindowPlacement(nint window, ref WindowPlacement placement);
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool GetWindowRect(nint window, out Rect rect);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
     [DllImport("user32.dll")] private static extern nint MonitorFromPoint(Point point, uint flags);

@@ -17,7 +17,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $Destination 'WinOps.config'))) {
 if (-not (Test-Path -LiteralPath (Join-Path $Destination 'Actions'))) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Actions') -Destination $Destination -Recurse
 }
-foreach ($name in @('Templates', 'README.md', 'Actions.md')) {
+foreach ($name in @('Templates', 'docs', 'README.md', 'Actions.md')) {
     $source = Join-Path $PSScriptRoot $name
     $target = Join-Path $Destination $name
     if ([IO.Path]::GetFullPath($source) -ne [IO.Path]::GetFullPath($target)) {

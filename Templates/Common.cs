@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks; // Available for finite helper work; do not make Execute async void.
 using System.Windows.Forms; // Desktop geometry/input helpers; Execute itself has no UI message loop.
+using WinOps.Extras; // Explicit mouse recording/playback; loading the DLL performs no input operations.
 using WinOps; // The shared action contract and host-provided context services.
 
 public sealed class Common : IWinOpsAction
