@@ -46,13 +46,6 @@ internal static partial class Program
                 if (!host.WaitForExit(5000)) { host.Kill(); host.WaitForExit(); }
             }
         });
-        Check("Editor identification and placement support negative monitor coordinates", () =>
-        {
-            Equal(EditorPlacement.IsEditor(@"C:\Program Files\Notepad++\notepad++.exe"), true);
-            Equal(EditorPlacement.IsEditor("Notepad.exe"), true);
-            Equal(EditorPlacement.IsEditor("MarkText.exe"), false);
-            Equal(EditorPlacement.Fit(new Rectangle(0, 0, 2000, 900), new Rectangle(-1280, -100, 1280, 720)), new Rectangle(-1280, -100, 1280, 720));
-        });
         if (args.Contains("--desktop")) Check("Editor placement moves normal and maximized windows to the requested monitor", () =>
         {
             var screens = Screen.AllScreens;

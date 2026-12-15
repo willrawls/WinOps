@@ -52,7 +52,7 @@ public sealed class DialogPreferences(string directory, Action<Exception>? repor
         lock (Gate)
         {
             var settings = Read();
-            var recent = Clean(new[] { path }.Concat(folder ? settings.RecentFolders ?? [] : settings.RecentFiles ?? []).ToArray());
+            var recent = RecentPathHistory.Add(folder ? settings.RecentFolders : settings.RecentFiles, path);
             Save(folder ? settings with { RecentFolders = recent } : settings with { RecentFiles = recent });
         }
     }
@@ -63,14 +63,12 @@ public sealed class DialogPreferences(string directory, Action<Exception>? repor
         lock (Gate)
         {
             var settings = Read();
-            var recent = Clean(folder ? settings.RecentFolders : settings.RecentFiles)
-                .Where(value => !value.Equals(path, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var recent = RecentPathHistory.Remove(folder ? settings.RecentFolders : settings.RecentFiles, path);
             Save(folder ? settings with { RecentFolders = recent } : settings with { RecentFiles = recent });
         }
     }
 
-    private static string[] Clean(string[]? paths) => (paths ?? []).Where(path => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path))
-        .Distinct(StringComparer.OrdinalIgnoreCase).Take(10).ToArray();
+    private static string[] Clean(string[]? paths) => RecentPathHistory.Clean(paths);
 
     private Settings Read()
     {

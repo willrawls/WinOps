@@ -60,16 +60,9 @@ public sealed class MoveToOtherMonitor : IWinOpsAction
         context.Log($"Moved window 0x{window:X} from {source.DeviceName} to {target.DeviceName}.");
     }
 
+    // Keep the action's public helper compatible while sharing the tested arithmetic with Core.
     public static Rectangle MapRectangle(Rectangle window, Rectangle source, Rectangle target, double dpiScale)
-    {
-        // Preserve relative position and physical size across different DPI/work areas, clamping oversized windows.
-        var width = Math.Clamp((int)Math.Round(window.Width * dpiScale), 1, target.Width);
-        var height = Math.Clamp((int)Math.Round(window.Height * dpiScale), 1, target.Height);
-        var xRatio = Math.Clamp((window.Left - source.Left) / (double)Math.Max(1, source.Width - window.Width), 0, 1);
-        var yRatio = Math.Clamp((window.Top - source.Top) / (double)Math.Max(1, source.Height - window.Height), 0, 1);
-        return new Rectangle(target.Left + (int)Math.Round(xRatio * (target.Width - width)),
-            target.Top + (int)Math.Round(yRatio * (target.Height - height)), width, height);
-    }
+        => WindowGeometry.MapToMonitor(window, source, target, dpiScale);
 
     private static uint MonitorDpi(Screen screen)
     {

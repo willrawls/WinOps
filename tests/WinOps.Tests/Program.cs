@@ -1,4 +1,4 @@
-// Runs independent contract/configuration scenarios and reports the final pass/fail count.
+// Runs Windows integration scenarios and reports the final pass/fail count.
 // Run in Windows CI; do not retry a locally quarantined executable or change security settings.
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -21,18 +21,6 @@ internal static partial class Program
         Directory.CreateDirectory(Temp);
         try
         {
-            Check("Equals aliases normalize", () => Equal(Hotkey.Parse(" Ctrl + Alt + Equals "), Hotkey.Parse("Control+Alt+Oemplus")));
-            Check("Valid keys", () => { foreach (var key in new[] { "Ctrl+A", "Win+Shift+Left", "Alt+F24", "Ctrl+Numpad0", "Alt+0" }) Hotkey.Parse(key); });
-            foreach (var text in new[] { "Ctrl++", "Ctrl+Ctrl+A", "Hyper+A", "Ctrl+Blah", "A", "Ctrl+F12", "Ctrl+F25", "Ctrl+Alt", "Ctrl+A+B" })
-                Check($"Reject {text}", () => Throws(() => Hotkey.Parse(text)));
-            Check("Config trims whitespace and comments", () => Equal(Configuration.Parse("# example\n\n Ctrl+Alt+Equals = MoveToOtherMonitor \n").Single().ActionName, "MoveToOtherMonitor"));
-            Check("Duplicate aliases rejected", () => Throws(() => Configuration.Parse("Ctrl+Alt+Equals=A\nAlt+Control+OemPlus=B"), "Duplicate"));
-            Check("Literal equals key and default modifiers", () => Equal(Configuration.Parse("Ctrl+Shift+Alt+==MoveToOtherMonitor").Single().Hotkey, Hotkey.Parse("Ctrl+Shift+Alt+Equals")));
-            Check("Config collects errors with line numbers", () =>
-            {
-                var ex = Throws(() => Configuration.Parse("Bogus=A\nCtrl+A=../Escape"));
-                Contains(ex.Message, "(1)"); Contains(ex.Message, "(2)");
-            });
             Check("Missing config rejected", () => Throws(() => PreparedReload.Prepare(Temp, new Dictionary<string, CompiledAction>())));
             Check("Shipped action compiles dynamically", () =>
             {
@@ -44,10 +32,8 @@ internal static partial class Program
                 {
                     using var compiled = new ActionCompiler().Compile(path, File.ReadAllText(path, Encoding.UTF8));
                 });
-            Check("Action documentation lists current trigger bindings", () =>
+            Check("Documentation writer persists rendered bindings", () =>
             {
-                var doc = ActionDocumentation.Render(["MoveToOtherMonitor", "UnboundAction"], Configuration.Parse("Ctrl+Shift+Alt+Equals=MoveToOtherMonitor"));
-                Contains(doc, "`Ctrl+Shift+Alt+Equals`"); Contains(doc, "Hotkey + mouse"); Contains(doc, "Folder to watch"); Contains(doc, "File to watch"); Contains(doc, "`UnboundAction` | Unbound");
                 ActionDocumentation.Write(Temp, ["MoveToOtherMonitor"], Configuration.Parse("Ctrl+A=MoveToOtherMonitor"));
                 Contains(File.ReadAllText(Path.Combine(Temp, "Actions.md"), Encoding.UTF8), "`Ctrl+A`");
             });
@@ -60,13 +46,6 @@ internal static partial class Program
             Check("Wrong action class name rejected", () => Throws(() => new ActionCompiler().Compile("Other.cs", Source("TestAction", "")), "Other"));
             Check("Action execution and exceptions are contained", () => TestRunner().GetAwaiter().GetResult());
             Check("Transactional reload preserves old actions on errors", TestReload);
-            Check("Monitor mapping supports negative origins and DPI", () =>
-            {
-                var result = MoveToOtherMonitor.MapRectangle(new Rectangle(480, 270, 960, 540), new Rectangle(0, 0, 1920, 1080), new Rectangle(-2560, -200, 2560, 1440), 1.5);
-                Equal(result, new Rectangle(-2000, 115, 1440, 810));
-            });
-            Check("Oversized/offscreen window is clamped", () =>
-                Equal(MoveToOtherMonitor.MapRectangle(new Rectangle(-500, -500, 4000, 3000), new Rectangle(0, 0, 1920, 1080), new Rectangle(1920, 0, 1280, 720), 1), new Rectangle(1920, 0, 1280, 720)));
             Check("Actual global hotkey conflict and rollback", TestRegistration);
             AutomationChecks();
             KeyboardChecks(args);

@@ -52,28 +52,7 @@ public static class AutomationShortcuts
     // Preserve the existing caller shape, but remove all scan initiation from availability queries.
     public static Task<AutomationShortcutResult> FindAsync(Binding candidate) => Task.FromResult(Snapshot(candidate));
 
-    public static bool Matches(string text, Binding candidate)
-    {
-        // Semicolons separate alternatives; comma-separated multi-step chords are not single hotkeys.
-        foreach (var alternative in text.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-        {
-            var normalized = string.Join('+', alternative.Split('+', StringSplitOptions.TrimEntries).Select(token => token.ToUpperInvariant() switch
-            { "PGUP" => "PageUp", "PGDN" => "PageDown", "DEL" => "Delete", "INS" => "Insert", _ => token }));
-            try
-            {
-                var key = Hotkey.Parse(normalized);
-                if (candidate.Kind == TriggerKind.Hotkey && candidate.Hotkey == key) return true;
-                if (candidate.Kind == TriggerKind.HotkeyMouse && candidate.Mouse is { VirtualKey: > 0 } mouse && key == new Hotkey(mouse.Modifiers, mouse.VirtualKey)) return true;
-            }
-            catch (FormatException) { /* Unrecognized/localized labels cannot establish availability. */ }
-            if (candidate.Kind == TriggerKind.HotkeyMouse)
-            {
-                try { if (MouseGesture.Parse(normalized) == candidate.Mouse) return true; }
-                catch (FormatException) { }
-            }
-        }
-        return false;
-    }
+    public static bool Matches(string text, Binding candidate) => ShortcutText.MatchesBinding(text, candidate);
 
     private static async Task Collect(Pacing pacing)
     {

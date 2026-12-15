@@ -7,22 +7,11 @@ using Microsoft.Win32;
 
 namespace WinOps;
 
-public sealed record FileOpenPlan(string Program, string? Argument, bool UseShell);
-
 public static class FileOpener
 {
     // Keep editor selection pure and injectable so preference behavior can be checked without opening user files.
     public static FileOpenPlan Resolve(string path, bool directory, Func<string, string?> findApplication, Func<string, bool> hasAssociation)
-    {
-        if (directory) return new(path, null, true);
-        if (Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase))
-        {
-            if (hasAssociation(".md")) return new(path, null, true);
-            var markdown = findApplication("MarkText.exe");
-            if (markdown != null) return new(markdown, path, false);
-        }
-        return new(findApplication("notepad++.exe") ?? "notepad.exe", path, false);
-    }
+        => FileOpenPolicy.Resolve(path, directory, findApplication, hasAssociation);
 
     // Capture the mouse monitor before launching: it may move while the editor initializes.
     public static void Open(string path, Action<string>? warning = null)

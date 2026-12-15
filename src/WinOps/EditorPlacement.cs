@@ -8,8 +8,7 @@ namespace WinOps;
 
 public static class EditorPlacement
 {
-    public static bool IsEditor(string program) => Path.GetFileNameWithoutExtension(program).Equals("notepad", StringComparison.OrdinalIgnoreCase)
-        || Path.GetFileNameWithoutExtension(program).Equals("notepad++", StringComparison.OrdinalIgnoreCase);
+    public static bool IsEditor(string program) => FileOpenPolicy.IsEditor(program);
 
     public static IReadOnlyDictionary<nint, string> Windows()
     {
@@ -61,10 +60,7 @@ public static class EditorPlacement
     }
 
     // Center the normal rectangle within a working area, including monitors with negative desktop coordinates.
-    public static Rectangle Fit(Rectangle window, Rectangle target) => new(
-        target.Left + (target.Width - Math.Min(window.Width, target.Width)) / 2,
-        target.Top + (target.Height - Math.Min(window.Height, target.Height)) / 2,
-        Math.Min(window.Width, target.Width), Math.Min(window.Height, target.Height));
+    public static Rectangle Fit(Rectangle window, Rectangle target) => WindowGeometry.FitInWorkArea(window, target);
 
     // Preserve maximization and clamp normal bounds to the captured monitor working area.
     public static void Move(nint window, Rectangle target)

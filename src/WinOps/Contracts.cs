@@ -22,12 +22,6 @@ public interface IWatchAction : IWinOpsAction
     TimeSpan WatchInterval { get; }
 }
 
-public sealed record WatchSettings(string Path, TimeSpan Interval);
-
-public enum ActionCategory { Window, Mouse, Keyboard, FileSystem, Common }
-public enum ActionInputKind { None, Folder, File, FolderOrFile }
-public sealed record ActionMetadata(string Name, string Description, ActionCategory Category, ActionInputKind Input, WatchSettings? Watch = null);
-
 /// <summary>The foreground window is captured when the hotkey is received, before work is queued.</summary>
 public sealed record ActionContext(nint ForegroundWindow, Action<string> Log)
 {

@@ -6,6 +6,18 @@ NETGEAR blocked `WinOps.Tests.exe` and later blocked the production app while it
 
 Bitdefender's [Advanced Threat Defense documentation](https://www.bitdefender.com/consumer/support/answer/2024/) describes behavior-based scoring across processes. We cannot certify that a particular test will never trigger it or infer that slower execution alone resolved the original detection.
 
+## Local pure unit tests
+
+```powershell
+dotnet run --project tests/WinOps.UnitTests/WinOps.UnitTests.csproj -c Release
+```
+
+These are behavioral assertions against the same implementation used by the app, not syntax or health checks. The suite covers parser validation and round trips, exact mouse matching, binding conflicts, common-shortcut risk data, advertised-shortcut text, immutable recent-path ordering/removal/capacity, documentation content, editor lookup precedence, execution epochs, and monitor rectangle math.
+
+`WinOps.UnitTests` references only `WinOps.Core` (`net11.0`). Core has no Windows host, WinForms/WPF/UI Automation, Roslyn, native imports, filesystem watcher, or process-launch dependencies. Test keyboard-state/editor lookups use in-memory delegates. Paths are hypothetical strings: the tests do not read/write files, scan applications, reserve keys, install hooks, compile actions, invoke helpers or launch editors. The package-free runner executes all assertions in its own process and returns nonzero on failure; it does not use a separate test-host process. Architecture assertions check the assembly reference boundary and prohibit native imports in Core. Review those guards when extending the suite.
+
+The suite runs on Windows and Linux in CI. The separate Windows integration executable is not needed to build or run it. A successful local run is evidence for these rules, not a guarantee about future NETGEAR decisions or native Windows behavior.
+
 ## Conservative local checks
 
 From the project root:
@@ -22,8 +34,8 @@ Without `-RequireRunning`, the script can inspect available files without starti
 | --- | --- | --- |
 | Project XML / manifest JSON parsing | Files can be read and parsed by their real parsers | Correct application behavior |
 | PowerShell syntax parsing | Scripts have valid syntax without executing their contents | That every script branch succeeds |
-| Installed/published hashes | The five primary installed runtime files match the latest local publish output | That the app cannot be flagged by antivirus |
-| Preferences data inspection | Any existing recent-path arrays meet their size, path and uniqueness invariants | MRU ordering/deletion behavior; those are tested in CI |
+| Installed/published hashes | The primary installed runtime files, including Core, match the latest local publish output | That the app cannot be flagged by antivirus |
+| Preferences data inspection | Any existing recent-path arrays meet their size, path and uniqueness invariants | Persistence/GUI behavior; ordering/deletion rules have separate local unit tests |
 | Live PID/path and health JSON | The installed process is alive; its reload and one-shot scan status are visible | That every application's private shortcuts were discoverable |
 | Log inspection | Warning/error counts since the latest startup | NETGEAR's own event history |
 | Git whitespace inspection | The current source diff has no whitespace errors | Functional correctness |
@@ -44,6 +56,6 @@ Keep the following in CI while the local detection remains unresolved:
 - Desktop-wide UI Automation/native-menu discovery and test helper processes or editor launches.
 - `tests/Smoke.ps1` and app CLI validation used as test automation. `--validate` compiles/constructs actions; `--check-hotkeys` also constructs trigger sources. Neither is a read-only configuration-parser check.
 
-The parser, history ordering, documentation rendering and rectangle-mapping assertions are algorithmic, but they currently share the same flagged runner with the native scenarios. Their implementation is validated in CI. We will not retry that quarantined executable, rename it, invoke it indirectly, or disable protection to run selected methods locally. A future clean separation would require genuine dependency boundaries and a reviewed local execution policy, rather than changing filenames.
+The former algorithmic checks have moved out of the Windows runner into the independent Core unit suite. Integration checks still exercise boundaries such as persisted history, documentation writes, dynamic action compilation with the shared Core assembly, and actual native registrations. We will not retry the quarantined integration executable, rename it, invoke it indirectly, or disable protection to run selected methods locally.
 
 The current Windows CI workflow runs the behavioral checks and publishes PNG dialog previews. No local check above substitutes for those tests or proves that an antivirus detection was a false positive.

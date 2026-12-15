@@ -1,7 +1,21 @@
 name: Build and test
 on: [push, pull_request]
 jobs:
+  unit:
+    name: Pure unit tests (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      # This project references only Core, not the Windows host or integration executable.
+      - run: dotnet run --project tests/WinOps.UnitTests/WinOps.UnitTests.csproj -c Release
   windows:
+    name: Windows integration tests
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

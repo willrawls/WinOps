@@ -27,7 +27,7 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
         try
         {
             var configured = ActionFiles.ReadBindings(directory, File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8));
-            var mapped = configured.Concat(activeBindings ?? []).FirstOrDefault(binding => Conflicts(binding, candidate));
+            var mapped = configured.Concat(activeBindings ?? []).FirstOrDefault(binding => BindingConflicts.Overlap(binding, candidate));
             if (mapped != null) return new(false, $"Already mapped to {mapped.ActionName}", mapped.ConfigLine);
             var keyboard = candidate.Kind == TriggerKind.Hotkey ? candidate.Hotkey :
                 candidate.Mouse is { VirtualKey: > 0 } mouse ? new Hotkey(mouse.Modifiers, mouse.VirtualKey) : default;
@@ -59,22 +59,4 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
     private static KeyAvailability Likely(string command) => new(false, "Likely in use — common shortcut",
         command + ". This is a common-shortcut list match, not a confirmed binding in a running application. Choose a less common combination. Other application usage remains unverified.", IsLikely: true);
 
-    // A mouse held-key prefix can overlap a keyboard hotkey; a modifier-only mouse binding overlaps any held key for that same mouse button.
-    private static bool Conflicts(Binding first, Binding second)
-    {
-        if (first.Kind != second.Kind)
-        {
-            var mouse = first.Kind == TriggerKind.HotkeyMouse ? first : second.Kind == TriggerKind.HotkeyMouse ? second : null;
-            var keyboard = first.Kind == TriggerKind.Hotkey ? first : second.Kind == TriggerKind.Hotkey ? second : null;
-            return mouse?.Mouse is { VirtualKey: > 0 } gesture && keyboard != null &&
-                keyboard.Hotkey.Modifiers == gesture.Modifiers && keyboard.Hotkey.VirtualKey == gesture.VirtualKey;
-        }
-        return first.Kind switch
-        {
-            TriggerKind.Hotkey => first.Hotkey == second.Hotkey,
-            TriggerKind.HotkeyMouse => first.Mouse!.Modifiers == second.Mouse!.Modifiers && first.Mouse.Button == second.Mouse.Button &&
-                (first.Mouse.VirtualKey == second.Mouse.VirtualKey || first.Mouse.VirtualKey == 0 || second.Mouse.VirtualKey == 0),
-            _ => false
-        };
-    }
 }

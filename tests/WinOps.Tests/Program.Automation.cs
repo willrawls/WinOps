@@ -24,9 +24,6 @@ internal static partial class Program
     {
         Check("Common shortcut list distinguishes likely use and covers held mouse keys", () =>
         {
-            Equal(CommonShortcuts.Find(Hotkey.Parse("Ctrl+C")), "Copy");
-            Equal(CommonShortcuts.Find(Hotkey.Parse("Ctrl+Equals")), "Zoom in / application text formatting");
-            Equal(CommonShortcuts.Find(Hotkey.Parse("Ctrl+Alt+Shift+F8")), null);
             var root = Fixture("common-list");
             foreach (var text in new[] { "Ctrl+Shift+Tab=Candidate", "HotkeyMouse:Ctrl+Shift+Tab+LeftClick=Candidate" })
             {
@@ -76,16 +73,6 @@ internal static partial class Program
                 host.CloseMainWindow();
                 if (!host.WaitForExit(5000)) { host.Kill(); host.WaitForExit(); }
             }
-        });
-        Check("Accessible shortcut matching supports aliases and refuses unrelated keys and multi-step chords", () =>
-        {
-            var key = Configuration.Parse("Ctrl+PageUp=Candidate").Single();
-            Equal(AutomationShortcuts.Matches("Control+PgUp", key), true);
-            Equal(AutomationShortcuts.Matches("Ctrl+K,Ctrl+C", key), false);
-            Equal(AutomationShortcuts.Matches("Ctrl+PgDn", key), false);
-            var mouse = Configuration.Parse("HotkeyMouse:Alt+Control+LeftClick=Candidate").Single();
-            Equal(AutomationShortcuts.Matches("Ctrl+Alt+LeftClick", mouse), true);
-            Equal(AutomationShortcuts.Matches("Ctrl+Alt+RightClick", mouse), false);
         });
     }
 }

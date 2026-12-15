@@ -12,6 +12,7 @@
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../WinOps.Core/WinOps.Core.csproj" />
     <!-- Supplies UIAutomationClient references. UI remains WinForms; desktop scanning runs on an MTA worker. -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <!-- Roslyn is shipped with the app so action compilation does not require an installed SDK. -->

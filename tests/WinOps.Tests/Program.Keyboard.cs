@@ -7,15 +7,6 @@ internal static partial class Program
     // These tests operate on configuration controls, never on the user's physical keyboard or mouse.
     private static void KeyboardChecks(string[] args)
     {
-        Check("Lock and system keys are regular keys; only Windows-supported modifiers are accepted", () =>
-        {
-            Equal(Hotkey.Parse("Ctrl+CapsLock").VirtualKey, 0x14u);
-            Equal(Hotkey.Parse("Alt+NumLock").VirtualKey, 0x90u);
-            Equal(Hotkey.Parse("Shift+ScrollLock").VirtualKey, 0x91u);
-            Equal(Hotkey.Parse("Ctrl+PrintScreen").VirtualKey, 0x2Cu);
-            Throws(() => Hotkey.Parse("CapsLock+C"));
-            Throws(() => Hotkey.Parse("Ctrl+A+B"));
-        });
         if (!args.Contains("--ui")) return;
         Check("QWERTY selector allows one regular key, independent modifiers, synchronized copies and Clear", () =>
         {

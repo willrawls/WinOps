@@ -25,7 +25,7 @@ function Invoke-LocalCheck([string]$Name, [scriptblock]$Action) {
 }
 
 Invoke-LocalCheck 'Project XML' {
-    foreach ($relative in @('src\WinOps\WinOps.csproj', 'tests\WinOps.Tests\WinOps.Tests.csproj')) {
+    foreach ($relative in @('src\WinOps\WinOps.csproj', 'src\WinOps.Core\WinOps.Core.csproj', 'tests\WinOps.UnitTests\WinOps.UnitTests.csproj', 'tests\WinOps.Tests\WinOps.Tests.csproj')) {
         # Parse project data without evaluating MSBuild targets or resolving external XML entities.
         $settings = [Xml.XmlReaderSettings]::new(); $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
         $reader = [Xml.XmlReader]::Create((Join-Path $ProjectRoot $relative), $settings)
@@ -52,7 +52,7 @@ Invoke-LocalCheck 'Runtime/package JSON' {
     'Package lock and installed runtime manifests parse.'
 }
 Invoke-LocalCheck 'Installed runtime hashes' {
-    foreach ($name in @('WinOps.exe', 'WinOps.dll', 'WinOps.deps.json', 'WinOps.runtimeconfig.json', 'WinOps.pdb')) {
+    foreach ($name in @('WinOps.exe', 'WinOps.dll', 'WinOps.Core.dll', 'WinOps.deps.json', 'WinOps.runtimeconfig.json', 'WinOps.pdb')) {
         $installed = (Get-FileHash -LiteralPath (Join-Path $ProjectRoot $name)).Hash
         $published = (Get-FileHash -LiteralPath (Join-Path $ProjectRoot "publish\$name")).Hash
         if ($installed -ne $published) { throw "Installed file differs from publish output: $name" }

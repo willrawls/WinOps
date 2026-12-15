@@ -365,7 +365,11 @@ Actions are trusted local C# code, not sandboxed scripts. Ordinary exception han
 
 Requires Windows and the .NET 11 SDK to build. The published x64 app requires the .NET 11 Windows Desktop Runtime. Roslyn is included; the SDK is not required for live action compilation.
 
+The pure logic library and unit suite also build and run on Linux; neither references the Windows app.
+
 ```powershell
+# Real unit tests: no hooks, UI Automation, dynamic compilation, filesystem I/O or helper processes.
+dotnet run --project tests/WinOps.UnitTests/WinOps.UnitTests.csproj -c Release
 # Conservative local checks; no test/app binaries or action code are executed.
 .\Tools\Verify-Local.ps1 -RequireRunning
 # Optional production-only compilation (writes bin/obj, does not launch the app).
@@ -374,7 +378,11 @@ Requires Windows and the .NET 11 SDK to build. The published x64 app requires th
 .\Publish.ps1
 ```
 
-See [verification guidance](tests/VERIFICATION.md) for what each check establishes. The existing integration runner and smoke script remain **CI-only on this NETGEAR-protected computer**. Even the runner's default mode uses helper processes, dynamic action execution, global registrations and UI Automation. Omitting UI/desktop flags is not sufficient to isolate pure logic. The full suite continues running in GitHub's Windows CI, with rendered dialog images available for inspection.
+`src/WinOps.Core` contains the production parser, mouse matching, binding conflict rules, advertised-shortcut text matching, common shortcut risks, recent-path ordering, documentation rendering, editor-selection policy, execution gate, and rectangle math. The host calls these same implementations; the tests do not copy them. Injected keyboard-state/application-lookup functions supply test data without accessing Windows. Path operations manipulate strings without opening files.
+
+`tests/WinOps.UnitTests` is a package-free assertion runner with a nonzero exit code on failure. It references only Core and uses the standard .NET runtime, without a test-host child process. Architecture assertions reject app/desktop/compiler/process-launch references and native imports. GitHub runs it on Windows and Linux. `WinOps.Core.dll` ships beside the host and is shared with dynamically compiled actions.
+
+See [verification guidance](tests/VERIFICATION.md) for what each check establishes. The existing integration runner and smoke script remain **CI-only on this NETGEAR-protected computer**. Even the runner's default mode uses helper processes, dynamic action execution, global registrations and UI Automation. Omitting UI/desktop flags is not sufficient to isolate pure logic. The separate integration suite continues running in GitHub's Windows CI, with rendered dialog images available for inspection.
 
 For CLI checks use `Start-Process -Wait -PassThru` because WinOps is a GUI executable. Exit the running copy before checking hotkey availability:
 

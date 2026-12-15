@@ -29,7 +29,7 @@ public sealed class ActionCompiler
 {
     private static readonly Lazy<MetadataReference[]> References = new(() =>
         ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? throw new InvalidOperationException("Runtime reference list unavailable."))
-        .Split(Path.PathSeparator).Append(typeof(IWinOpsAction).Assembly.Location)
+        .Split(Path.PathSeparator).Append(typeof(IWinOpsAction).Assembly.Location).Append(typeof(Hotkey).Assembly.Location)
         .Distinct(StringComparer.OrdinalIgnoreCase).Select(path => MetadataReference.CreateFromFile(path)).ToArray());
 
     // Detect source changes using content rather than timestamps, which can be unreliable during editor replacement saves.
@@ -87,7 +87,8 @@ public sealed class ActionCompiler
     private sealed class ActionLoadContext() : AssemblyLoadContext(isCollectible: true)
     {
         protected override Assembly? Load(AssemblyName name)
-            => name.Name == typeof(IWinOpsAction).Assembly.GetName().Name ? typeof(IWinOpsAction).Assembly : null;
+            => name.Name == typeof(IWinOpsAction).Assembly.GetName().Name ? typeof(IWinOpsAction).Assembly
+                : name.Name == typeof(Hotkey).Assembly.GetName().Name ? typeof(Hotkey).Assembly : null;
     }
 }
 

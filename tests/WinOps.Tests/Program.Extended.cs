@@ -12,37 +12,6 @@ internal static partial class Program
 {
     private static void ExtendedChecks(string[] args)
     {
-        Check("All trigger kinds parse and round-trip", () =>
-        {
-            var text = "Ctrl+Alt+K=Good\nHotkeyMouse:Ctrl+Shift+K+LeftClick=Good\nWatchFolder:C:\\A=B=Good\nWatchFile:C:\\A=B\\file.txt=Good";
-            var parsed = Configuration.Parse(text);
-            Equal(parsed[0].Kind, TriggerKind.Hotkey); Equal(parsed[1].Kind, TriggerKind.HotkeyMouse);
-            Equal(parsed[2].Path, @"C:\A=B"); Equal(parsed[3].Path, @"C:\A=B\file.txt");
-            Equal(string.Join('\n', parsed.Select(b => b.ConfigLine)), text);
-            Contains(ActionDocumentation.Render(["Good"], parsed), "C:\\A=B\\file.txt");
-            Throws(() => Configuration.Parse("WatchFile:relative.txt=Good"), "absolute");
-            Throws(() => Configuration.Parse("HotkeyMouse:Ctrl+Banana=Good"));
-        });
-        Check("Mouse gesture matching requires exact modifiers and held key", () =>
-        {
-            var gesture = MouseGesture.Parse("Ctrl+Alt+K+LeftClick");
-            Equal(gesture.Matches(3, "LeftClick", key => key == 'K'), true);
-            Equal(gesture.Matches(7, "LeftClick", _ => true), false);
-            Equal(gesture.Matches(3, "RightClick", _ => true), false);
-            Equal(gesture.Matches(3, "LeftClick", _ => false), false);
-            Equal(MouseGesture.Parse("Ctrl+Alt+LeftClick").Matches(3, "LeftClick", _ => false), true);
-            Throws(() => Configuration.Parse("HotkeyMouse:Ctrl+Alt+LeftClick=Good\nHotkeyMouse:Alt+Control+leftclick=Bad"), "Duplicate");
-        });
-        Check("Editor preferences honor markdown handler and Notepad++", () =>
-        {
-            var path = @"C:\some folder\readme.md";
-            string? Find(string name) => name == "MarkText.exe" ? @"C:\MarkText.exe" : @"C:\notepad++.exe";
-            Equal(FileOpener.Resolve(path, false, Find, _ => true).UseShell, true);
-            Equal(FileOpener.Resolve(path, false, Find, _ => false).Program, @"C:\MarkText.exe");
-            Equal(FileOpener.Resolve(@"C:\file.cs", false, Find, _ => true).Program, @"C:\notepad++.exe");
-            Equal(FileOpener.Resolve(path, false, _ => null, _ => false).Program, "notepad.exe");
-            Equal(FileOpener.Resolve(@"C:\folder", true, Find, _ => false).UseShell, true);
-        });
         Check("Live key checks detect configured, active, and Windows conflicts without retaining reservations", () =>
         {
             var root = Fixture("availability");
