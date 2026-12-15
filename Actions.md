@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-Use **Actions → Run** to run an action, **Actions → Edit** to edit its source, and **New** to create triggers. Save action source to compile/reload; failures go to WinOps.log. The QWERTY selector accepts one regular key plus any supported modifiers; Clear removes the regular key. The slow UI Automation scan runs once at startup; missing shortcut information remains unverified. See [README.md](README.md) for the programmer API and full instructions.
+Use **Actions → Run** to run an action, **Actions → Edit** to edit its source, and **Actions → New** to create triggers. Save action source to compile/reload; failures go to WinOps.log. The QWERTY selector accepts one regular key plus any supported modifiers; Clear removes the regular key. The slow UI Automation scan runs once at startup; missing shortcut information remains unverified. See [README.md](README.md) for the programmer API and full instructions.
+
+[Programmer API](docs/WinOps-API.md) · [Mouse recording/playback](docs/WinOps-Extras.md).
 
 Generated from the last successfully loaded configuration and action files.
 
@@ -20,6 +22,8 @@ Folder actions receive `context.FolderPath`; file actions receive `context.FileP
 | `FolderSnapshot` | `Ctrl+Shift+Alt+S` | — | `%USERPROFILE%\Documents\WinOps\Inbox` | — | [Actions/FolderSnapshot.cs](Actions/FolderSnapshot.cs) |
 | `MoveToOtherMonitor` | `Ctrl+Shift+Alt+Equals` | — | — | — | [Actions/MoveToOtherMonitor.cs](Actions/MoveToOtherMonitor.cs) |
 | `OpenReportsFolder` | `Ctrl+Shift+Alt+R` | — | — | — | [Actions/OpenReportsFolder.cs](Actions/OpenReportsFolder.cs) |
+| `PlayMouseClicks` | Unbound | — | — | — | [Actions/PlayMouseClicks.cs](Actions/PlayMouseClicks.cs) |
+| `RecordMouseClicks` | Unbound | — | — | — | [Actions/RecordMouseClicks.cs](Actions/RecordMouseClicks.cs) |
 | `ToggleAlwaysOnTop` | `Ctrl+Shift+Alt+T` | — | — | — | [Actions/ToggleAlwaysOnTop.cs](Actions/ToggleAlwaysOnTop.cs) |
 
 ## CopyTimestamp
@@ -61,6 +65,18 @@ Category: **Window**. Manual input: **None**.
 Open Documents/WinOps/Reports in Explorer to review folder snapshots and file fingerprints.
 
 Category: **FileSystem**. Manual input: **None**.
+
+## PlayMouseClicks
+
+Replay a selected mouse-click JSON sequence once, after a three-second delay. Escape cancels. Coordinates are physical desktop pixels; use the same monitor layout and application state as the recording.
+
+Category: **Mouse**. Manual input: **File**.
+
+## RecordMouseClicks
+
+Record left/right/middle click positions and pauses to a JSON file under Documents/WinOps/Macros. Starts after three seconds. Escape stops recording; the limit is 60 seconds. Does not record typed text or drags.
+
+Category: **Mouse**. Manual input: **None**.
 
 ## ToggleAlwaysOnTop
 
