@@ -66,11 +66,11 @@ internal static partial class Program
                 var notify = typeof(TrayApplication).GetMethod("NotifyError", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 var click = typeof(NotifyIcon).GetMethod("OnBalloonTipClicked", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 notify.Invoke(app, ["Action 'Existing' failed: example error. Click to open the log."]);
-                click.Invoke(icon, [EventArgs.Empty]); Equal(opened.Single(), log.Path);
-                click.Invoke(icon, [EventArgs.Empty]); Equal(opened.Count, 1);
+                click.Invoke(icon, []); Equal(opened.Single(), log.Path);
+                click.Invoke(icon, []); Equal(opened.Count, 1);
                 notify.Invoke(app, ["second failure"]);
                 typeof(TrayApplication).GetMethod("NotifyInformation", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(app, ["Existing", "Information"]);
-                click.Invoke(icon, [EventArgs.Empty]); Equal(opened.Count, 1);
+                click.Invoke(icon, []); Equal(opened.Count, 1);
             }
             finally { app.ExitThread(); }
         });
