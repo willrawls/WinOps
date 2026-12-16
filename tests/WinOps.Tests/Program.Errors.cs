@@ -17,7 +17,8 @@ internal static partial class Program
             using var sources = new TriggerSources(prepared.Bindings, root, (_, _) => throw new Exception("Manual entry dispatched"), _ => { }, () => 0);
             sources.SetEnabled(true);
             File.WriteAllText(Path.Combine(root, "WinOps.config"), "=MissingAction", Encoding.UTF8);
-            Throws(() => PreparedReload.Prepare(root, new Dictionary<string, CompiledAction>()), "MissingAction");
+            var missing = Throws(() => PreparedReload.Prepare(root, new Dictionary<string, CompiledAction>()), "MissingAction");
+            Contains(missing.Message, "unbound declaration"); Contains(missing.Message, "WinOps.config(1)");
         });
         Check("Action loading errors name the file/action and unwrap constructor failures", () =>
         {

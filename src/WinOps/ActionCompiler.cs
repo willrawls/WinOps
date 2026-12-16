@@ -131,8 +131,12 @@ public sealed class PreparedReload : IDisposable
             }
             result.Bindings = result.Bindings.Select(binding =>
             {
-                if (binding.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder && result.Actions.TryGetValue(binding.ActionName, out var action) && action.Metadata.Watch is { } settings)
-                    return binding with { Text = settings.Path, Path = Path.GetFullPath(Environment.ExpandEnvironmentVariables(settings.Path)) };
+                try
+                {
+                    if (binding.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder && result.Actions.TryGetValue(binding.ActionName, out var action) && action.Metadata.Watch is { } settings)
+                        return binding with { Text = settings.Path, Path = Path.GetFullPath(Environment.ExpandEnvironmentVariables(settings.Path)) };
+                }
+                catch (Exception ex) { errors.Add(ErrorText.ConfigLine(binding.SourceLine, binding.ActionName, $"Resolving watch settings: {ErrorText.Message(ex)}")); }
                 return binding;
             }).ToArray();
             var watchKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -141,13 +145,13 @@ public sealed class PreparedReload : IDisposable
                 if (binding.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder && !watchKeys.Add($"{binding.Kind}:{binding.Path}"))
                     errors.Add(ErrorText.ConfigLine(binding.SourceLine, binding.ActionName, $"Duplicate resolved watch path: {binding.Path}"));
                 if (!result.Actions.ContainsKey(binding.ActionName))
-                    errors.Add($"Action '{binding.ActionName}' for '{binding.Text}' is missing or invalid. Expected Actions\\{binding.ActionName}.cs (case-sensitive class name).");
+                    errors.Add(ErrorText.ConfigLine(binding.SourceLine, binding.ActionName, $"Action '{binding.ActionName}' ({(binding.HasTrigger ? binding.Text : "unbound declaration")}) is missing or invalid. Expected Actions\\{binding.ActionName}.cs (case-sensitive class name)."));
                 else if (binding.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)
                 {
                     var input = result.Actions[binding.ActionName].Metadata.Input;
                     if ((binding.Kind == TriggerKind.WatchFolder && input == ActionInputKind.File) ||
                         (binding.Kind == TriggerKind.WatchFile && input == ActionInputKind.Folder))
-                        errors.Add($"Action '{binding.ActionName}' requires {input} input, which does not match '{binding.Kind}'.");
+                        errors.Add(ErrorText.ConfigLine(binding.SourceLine, binding.ActionName, $"Action '{binding.ActionName}' requires {input} input, which does not match '{binding.Kind}'."));
                 }
                 if (binding.Kind == TriggerKind.WatchFolder && !Directory.Exists(binding.Path))
                     errors.Add(ErrorText.ConfigLine(binding.SourceLine, binding.ActionName, $"Watch folder does not exist: {binding.Path}"));

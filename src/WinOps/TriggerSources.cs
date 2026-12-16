@@ -28,12 +28,22 @@ public sealed class TriggerSources : IDisposable
         {
             var mouse = bindings.Where(b => b.Kind == TriggerKind.HotkeyMouse).ToArray();
             if (mouse.Length != 0)
+            {
+                try
+                {
                 _mouse = new MouseHook((button, modifiers, isDown) =>
                 {
                     if (!_enabled) return;
                     foreach (var binding in mouse)
                         if (!_excludedActions.Contains(binding.ActionName) && binding.Mouse!.Matches(modifiers, button, isDown)) _dispatch(binding, new());
                 }, warn);
+                }
+                catch (Exception ex)
+                {
+                    var names = string.Join(", ", mouse.Select(binding => binding.ActionName).Distinct(StringComparer.Ordinal));
+                    throw new InvalidOperationException($"Loading mouse triggers for actions [{names}]: {ErrorText.Message(ex)}", ex);
+                }
+            }
             foreach (var binding in bindings.Where(b => b.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder))
             {
                 try
