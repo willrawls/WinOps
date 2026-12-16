@@ -25,6 +25,8 @@ public sealed class TrayApplication : ApplicationContext
     private readonly FileSystemWatcher _watcher;
     private readonly ActionRunner _runner;
     private readonly ExecutionGate _execution = new();
+    private readonly ErrorNotificationState _errorNotifications = new();
+    private readonly Action<string> _openLogAtEnd;
     private Dictionary<string, CompiledAction> _actions = new(StringComparer.Ordinal);
     private IReadOnlyList<Binding> _bindings = [];
     private TriggerSources? _sources;
@@ -35,8 +37,12 @@ public sealed class TrayApplication : ApplicationContext
     private bool _prompting;
     private string? _lastError;
 
-    public TrayApplication(string directory, LogFile log)
+    public TrayApplication(string directory, LogFile log) : this(directory, log, null) { }
+
+    // CI can verify balloon routing without launching an editor; production uses the real file opener.
+    internal TrayApplication(string directory, LogFile log, Action<string>? openLogAtEnd)
     {
+        _openLogAtEnd = openLogAtEnd ?? (path => FileOpener.OpenAtEnd(path, message => Post(() => log.Warning(message))));
         _directory = directory; _log = log;
         _ = _dispatcher.Handle;
         _execution.SetEnabled(RuntimeState.Load(directory, log).Enabled);
@@ -48,7 +54,7 @@ public sealed class TrayApplication : ApplicationContext
         _actionsMenu.DropDownItems.Add(_status);
         RefreshEditors();
         var newMenu = new ToolStripMenuItem("New");
-        foreach (var kind in Enum.GetValues<TriggerKind>())
+        foreach (var kind in Enum.GetValues<TriggerKind>().Where(kind => kind != TriggerKind.Unbound))
             newMenu.DropDownItems.Add(NewTriggerDialog.DisplayName(kind), null, (_, _) => NewTrigger(kind));
         // Keep action operations together, in the order shown to users.
         var actionOperations = new ToolStripMenuItem("Actions");
@@ -71,7 +77,7 @@ public sealed class TrayApplication : ApplicationContext
         startupItem.Click += (_, _) =>
         {
             try { if (File.Exists(StartupShortcut.ShortcutPath)) StartupShortcut.Uninstall(); else StartupShortcut.Install(); }
-            catch (Exception ex) { _log.Error("Startup shortcut failed.", ex); NotifyError(ex.Message); }
+            catch (Exception ex) { _log.Error("Startup shortcut failed.", ex); NotifyError(ErrorText.Notification("WinOps error", ex)); }
         };
         menu.Items.Add(startupItem);
         menu.Opening += (_, _) => { _foreground.Capture(); RefreshEditors(); startupItem.Checked = File.Exists(StartupShortcut.ShortcutPath); };
@@ -83,6 +89,16 @@ public sealed class TrayApplication : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
         _tray = new NotifyIcon { Text = "WinOps — starting", Icon = AppIcons.Enabled, ContextMenuStrip = menu, Visible = true };
+        _tray.BalloonTipClicked += (_, _) =>
+        {
+            if (!_errorNotifications.ConsumeLogRequest()) return;
+            try { _openLogAtEnd(_log.Path); }
+            catch (Exception ex)
+            {
+                _log.Error("Cannot open the error log.", ex);
+                NotifyError(ErrorText.Notification("Cannot open WinOps.log", ex));
+            }
+        };
         _singleClick.Tick += (_, _) => { _singleClick.Stop(); Open(Path.Combine(directory, "WinOps.config")); };
         _tray.MouseClick += (_, e) =>
         {
@@ -211,7 +227,7 @@ public sealed class TrayApplication : ApplicationContext
         if (!_execution.Allows(epoch) || !_actions.ContainsKey(name)) return;
         context = context with
         {
-            Notify = message => Post(() => _tray.ShowBalloonTip(5000, name, message, ToolTipIcon.Info)),
+            Notify = message => Post(() => NotifyInformation(name, message)),
             CopyText = text => _dispatcher.Invoke((Action)(() => Clipboard.SetText(text)))
         };
         _ = _runner.RunAsync(name, action, context, () => _execution.Allows(epoch) && Volatile.Read(ref _actions).ContainsKey(name));
@@ -234,7 +250,7 @@ public sealed class TrayApplication : ApplicationContext
             catch (Exception ex) { _log.Error("Enabled/stopped state could not be saved.", ex); NotifyError("The toggle took effect, but could not be saved for the next startup."); }
             UpdateStatus(); WriteStatus();
         }
-        catch (Exception ex) { _log.Error("Cannot enable WinOps.", ex); NotifyError(ex.Message); }
+        catch (Exception ex) { _log.Error("Cannot enable WinOps.", ex); NotifyError(ErrorText.Notification("WinOps error", ex)); }
     }
 
     private void NewTrigger(TriggerKind kind)
@@ -304,7 +320,7 @@ public sealed class TrayApplication : ApplicationContext
             _lastError = ex.Message;
             _log.Error("Configuration/action reload rejected; previous working configuration retained.", ex);
             UpdateStatus(); WriteStatus();
-            NotifyError("Reload failed. Previous working configuration retained. See WinOps.log for details.");
+            NotifyError(ErrorText.Notification("Reload failed", ex));
             if (_firstLoad) MessageBox.Show(ex.Message + "\n\nFix the files and save; WinOps retries automatically. See WinOps.log.", "WinOps startup error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
@@ -337,7 +353,7 @@ public sealed class TrayApplication : ApplicationContext
         _enabledItem.Checked = _execution.Enabled; _enabledItem.Text = _execution.Enabled ? "Enabled" : "Stopped";
         _actionsMenu.Enabled = true;
         foreach (var item in _actionsMenu.DropDownItems.OfType<ToolStripMenuItem>().Where(item => item.Tag is string)) item.Enabled = _execution.Enabled;
-        _status.Text = $"{_bindings.Count} trigger(s)" + (_lastError == null ? "" : " — reload failed");
+        _status.Text = $"{_bindings.Count(binding => binding.HasTrigger)} trigger(s)" + (_lastError == null ? "" : " — reload failed");
         _tray.Text = !_execution.Enabled ? "WinOps — stopped" : _lastError == null ? "WinOps — enabled" : "WinOps — check log";
         _tray.Icon = !_execution.Enabled ? AppIcons.Stopped : _lastError == null ? AppIcons.Enabled : AppIcons.Warning;
     }
@@ -347,17 +363,26 @@ public sealed class TrayApplication : ApplicationContext
         try
         {
             var path = Path.Combine(_directory, "WinOps.status.json");
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { Enabled = _execution.Enabled, ReloadCount = _reloadCount, BindingCount = _bindings.Count, LastError = _lastError, ProcessId = Environment.ProcessId,
+            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { Enabled = _execution.Enabled, ReloadCount = _reloadCount, BindingCount = _bindings.Count(binding => binding.HasTrigger), UnboundActionCount = _bindings.Where(binding => !binding.HasTrigger).Select(binding => binding.ActionName).Distinct(StringComparer.Ordinal).Count(), LastError = _lastError, ProcessId = Environment.ProcessId,
                 StartupScanCompleted = AutomationShortcuts.Completed, StartupScanStatus = AutomationShortcuts.Status, StartupScanEntryCount = AutomationShortcuts.EntryCount }), new System.Text.UTF8Encoding(false));
             File.Move(path + ".tmp", path, true);
         }
         catch (Exception ex) { _log.Warning($"Could not update runtime status: {ex.Message}"); }
     }
-    private void NotifyError(string message) => _tray.ShowBalloonTip(8000, "WinOps", message, ToolTipIcon.Error);
+    private void NotifyError(string message)
+    {
+        _errorNotifications.ErrorShown();
+        _tray.ShowBalloonTip(8000, "WinOps", message, ToolTipIcon.Error);
+    }
+    private void NotifyInformation(string title, string message)
+    {
+        _errorNotifications.InformationShown();
+        _tray.ShowBalloonTip(5000, title, message, ToolTipIcon.Info);
+    }
     private void Open(string path)
     {
         try { FileOpener.Open(path, message => Post(() => _log.Warning(message))); }
-        catch (Exception ex) { _log.Error($"Cannot open '{path}'.", ex); NotifyError(ex.Message); }
+        catch (Exception ex) { _log.Error($"Cannot open '{path}'.", ex); NotifyError(ErrorText.Notification("WinOps error", ex)); }
     }
     // Marshal UI work and ignore callbacks after shutdown has begun.
     private void Post(Action action)

@@ -332,14 +332,17 @@ A registered Markdown handler is tried first. If Windows reports that its handle
 
 ## Configuration format
 
-One binding per line. Blank lines and lines starting with `#` or `;` are ignored. These examples show the four forms; watch targets must exist before the configuration can load:
+One binding or unbound action declaration per line. Blank lines and lines starting with `#` or `;` are ignored. These examples show the four forms; watch targets must exist before the configuration can load:
 
 ```ini
 Ctrl+Shift+Alt+Equals=MoveToOtherMonitor
+=CopyTimestamp
 HotkeyMouse:Ctrl+Alt+MiddleClick=MouseAction
 WatchFolder:%USERPROFILE%\Documents\WinOps=ReviewFolder
 WatchFile:%USERPROFILE%\Documents\WinOps\example.txt=ReviewFile
 ```
+
+`=CopyTimestamp` is a valid unbound action declaration. The class/file must still exist and compile; it can run from **Actions → Run** without reserving a key or starting a watch. An unbound entry is excluded from the trigger count. Actions with no configuration entry also remain available in Run.
 
 Mouse combinations can include a held keyboard key, for example `HotkeyMouse:Ctrl+Alt+K+LeftClick=MouseAction`. This is a held combination, not a sequence. Mouse buttons are `LeftClick`, `RightClick`, `MiddleClick`, `XButton1`, and `XButton2`. The click also reaches the target application. Mouse combinations cannot be exclusively reserved. WinOps checks its own mappings, the held keyboard shortcut, and exposed application shortcut properties; unexposed external mouse use remains unverified.
 
@@ -361,7 +364,7 @@ Watches cover immediate children, without recursive subfolder monitoring. Zero-i
 
 Actions run on a worker thread, one at a time. A trigger arriving while another action runs is skipped with a warning. Action exceptions are logged, a notification appears, and later actions can still run. A source reload does not interrupt an action already running. WinForms UI work inside an action needs its own UI thread.
 
-`WinOps.log` contains **startup, shutdown, warnings, and errors only**. Successful reloads, normal executions, editor opens, and ordinary toggles are silent. Full exception and compiler details go in the log. It rotates at 2 MiB, keeping three prior logs. `WinOps.state.json`, `WinOps.dialogs.json`, and `WinOps.status.json` hold local toggle state, the remembered directory, and the current runtime status; these and logs are excluded from Git.
+`WinOps.log` contains **startup, shutdown, warnings, and errors only**. Successful reloads, normal executions, editor opens, and ordinary toggles are silent. Full exception and compiler details go in the log. Configuration errors include the source line and action name when recoverable; load/compile errors identify the action source, and execution errors name the running action. Clicking an error notification opens WinOps.log in the preferred editor, waits for its file window, then sends Ctrl+End to move to the end. Informational notifications do not use this log shortcut. It rotates at 2 MiB, keeping three prior logs. `WinOps.state.json`, `WinOps.dialogs.json`, and `WinOps.status.json` hold local toggle state, the remembered directory, and the current runtime status; these and logs are excluded from Git.
 
 `Actions.md` is regenerated after a successful reload and lists actions, descriptions, triggers, source watch paths, and intervals. The tray's **Open → Documentation** command opens this guide; the removed Open Action Documentation command is no longer shown.
 

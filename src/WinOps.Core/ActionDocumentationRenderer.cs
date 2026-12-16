@@ -24,7 +24,7 @@ public static class ActionDocumentationRenderer
         text.Append("Save a top-level `Actions/*.cs` file to compile and reload it automatically. A failed reload keeps the previous working configuration active; see `WinOps.log` for details. ");
         text.Append("Action exceptions are logged and later hotkeys remain usable. See [README.md](README.md) for configuration, templates, deployment, and limitations.\n\n");
         text.Append("Folder actions receive `context.FolderPath`; file actions receive `context.FilePath` (absolute paths). Both also receive `ChangedPath` and `ChangeType`. Watches cover immediate children and coalesce bursts. ");
-        text.Append("The log contains only startup, shutdown, warnings, and errors. Use **Actions → Edit** for action code and **Actions → Templates** for templates. See [README.md](README.md) for template examples and watch setup.\n\n");
+        text.Append("The log contains only startup, shutdown, warnings, and errors. Click an error notification to open WinOps.log at the end. Config entries such as `=CopyTimestamp` declare an action without assigning a trigger. Use **Actions → Edit** for action code and **Actions → Templates** for templates. See [README.md](README.md) for template examples and watch setup.\n\n");
         text.Append("| Action | Hotkey | Hotkey + mouse | Folder to watch | File to watch | Source |\n");
         text.Append("| --- | --- | --- | --- | --- | --- |\n");
         var metadata = actions.OrderBy(a => a.Name, StringComparer.Ordinal).ToArray();
@@ -33,7 +33,7 @@ public static class ActionDocumentationRenderer
             var name = action.Name;
             var items = bindings.Where(b => b.ActionName == name).ToArray();
             string Column(TriggerKind kind) => string.Join(", ", items.Where(b => b.Kind == kind).Select(b => $"`{b.Text}`")) is { Length: > 0 } value ? value : "—";
-            text.Append($"| `{name}` | {(items.Length == 0 ? "Unbound" : Column(TriggerKind.Hotkey))} | {Column(TriggerKind.HotkeyMouse)} | {Column(TriggerKind.WatchFolder)} | {Column(TriggerKind.WatchFile)} | [Actions/{name}.cs](Actions/{name}.cs) |\n");
+            text.Append($"| `{name}` | {(!items.Any(binding => binding.HasTrigger) ? "Unbound" : Column(TriggerKind.Hotkey))} | {Column(TriggerKind.HotkeyMouse)} | {Column(TriggerKind.WatchFolder)} | {Column(TriggerKind.WatchFile)} | [Actions/{name}.cs](Actions/{name}.cs) |\n");
         }
         foreach (var action in metadata)
         {

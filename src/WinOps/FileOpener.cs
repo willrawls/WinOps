@@ -14,7 +14,12 @@ public static class FileOpener
         => FileOpenPolicy.Resolve(path, directory, findApplication, hasAssociation);
 
     // Capture the mouse monitor before launching: it may move while the editor initializes.
-    public static void Open(string path, Action<string>? warning = null)
+    public static void Open(string path, Action<string>? warning = null) => OpenCore(path, warning, false);
+
+    /// <summary>Open a text file and navigate to the end after its Notepad-family editor is ready.</summary>
+    public static void OpenAtEnd(string path, Action<string>? warning = null) => OpenCore(path, warning, true);
+
+    private static void OpenCore(string path, Action<string>? warning, bool goToEnd)
     {
         var directory = Directory.Exists(path);
         if (!directory && !File.Exists(path)) throw new FileNotFoundException("File to open does not exist.", path);
@@ -32,7 +37,8 @@ public static class FileOpener
             var info = new ProcessStartInfo(plan.Program) { UseShellExecute = plan.UseShell };
             if (plan.Argument != null) info.ArgumentList.Add(plan.Argument);
             using var process = Process.Start(info);
-            if (before != null) _ = EditorPlacement.FollowOpen(path, target, before, warning);
+            if (before != null) _ = EditorPlacement.FollowOpen(path, target, before, warning, goToEnd);
+            else if (goToEnd) warning?.Invoke("The selected handler does not support automatic log navigation.");
         }
     }
 

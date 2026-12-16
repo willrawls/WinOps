@@ -14,6 +14,8 @@ dotnet run --project tests/WinOps.UnitTests/WinOps.UnitTests.csproj -c Release
 
 Sequence validation/JSON/timing/coordinate transforms and effect-injected playback ordering/cancellation also run in Core. The unit project explicitly rejects a reference to the native WinOps.Extras assembly. It never records or replays desktop clicks.
 
+Unbound declarations, action/line diagnostic formatting, exception unwrapping and error-notification routing have local pure tests too. Tray notification-click wiring and native Ctrl+End delivery to a dedicated editor control run only in Windows CI.
+
 These are behavioral assertions against the same implementation used by the app, not syntax or health checks. The suite covers parser validation and round trips, exact mouse matching, binding conflicts, common-shortcut risk data, advertised-shortcut text, immutable recent-path ordering/removal/capacity, documentation content, editor lookup precedence, execution epochs, and monitor rectangle math.
 
 `WinOps.UnitTests` references only `WinOps.Core` (`net11.0`). Core has no Windows host, WinForms/WPF/UI Automation, Roslyn, native imports, filesystem watcher, or process-launch dependencies. Test keyboard-state/editor lookups use in-memory delegates. Paths are hypothetical strings: the tests do not read/write files, scan applications, reserve keys, install hooks, compile actions, invoke helpers or launch editors. The package-free runner executes all assertions in its own process and returns nonzero on failure; it does not use a separate test-host process. Architecture assertions check the assembly reference boundary and prohibit native imports in Core. Review those guards when extending the suite.

@@ -33,6 +33,8 @@ public sealed class ShowWindowDetails : IWinOpsAction
 }
 ```
 
+An optional configuration line `=ShowWindowDetails` declares the action without a trigger; it must still exist/compile. Unbound declarations never reserve a key or create a watch.
+
 Save as `Actions/ShowWindowDetails.cs`, then run it from **Actions → Run**, or bind it in configuration. Constructors and metadata getters must be side-effect free: they run during compilation/validation. There must be a public parameterless constructor. Each invocation constructs a fresh action instance; instance fields do not persist across runs.
 
 | Member | Required/default | Meaning |
@@ -42,7 +44,7 @@ Save as `Actions/ShowWindowDetails.cs`, then run it from **Actions → Run**, or
 | `ActionInputKind Input { get; }` | None | None, Folder, File or FolderOrFile; the host supplies/asks for paths |
 | `void Execute(ActionContext context)` | Required | Synchronous operation on the serialized worker |
 
-Do not use `async void Execute`. To keep exceptions inside the host's boundary, finish finite asynchronous work with `.GetAwaiter().GetResult()` before returning. There is one action at a time; further triggers while busy are skipped with a warning. Normal exceptions are logged and reported without disabling later actions. Process termination, native corruption, stack overflow and indefinitely blocked work cannot be contained by this boundary.
+Do not use `async void Execute`. To keep exceptions inside the host's boundary, finish finite asynchronous work with `.GetAwaiter().GetResult()` before returning. There is one action at a time; further triggers while busy are skipped with a warning. Normal exceptions are logged and reported without disabling later actions. Messages distinguish loading/configuration from execution and identify the action. Calling context.Error also logs the named action and displays an error notification; clicking it opens the log at the end. Process termination, native corruption, stack overflow and indefinitely blocked work cannot be contained by this boundary.
 
 ## ActionContext reference
 
@@ -93,6 +95,8 @@ Zero interval uses change events; a positive whole-second interval polls for **c
 
 ## File opening and input UI
 
+`FileOpener.OpenAtEnd(path, warningCallback)` opens a text file and, after finding its Notepad/Notepad++ window, requests foreground focus and sends Ctrl+End. The existing Open method does not navigate. If the editor cannot be identified/focused, or the user is holding a modifier, navigation is skipped with a warning. Error-notification clicks use OpenAtEnd for WinOps.log.
+
 `FileOpener.Open(path, warningCallback)` opens an existing file/folder using the desktop policy. Markdown uses its association first, then falls back to MarkText/Notepad++/Notepad when Windows reports a missing/unregistered handler. Other text/code uses Notepad++ when available. Notepad-family windows are placed on the mouse's monitor. Access-denied failures propagate; they are not retried as association failures.
 
 The host's path dialogs remember ten file and ten folder values. Ctrl+Del removes a remembered value only. Prefer declaring `Input` to constructing custom dialogs in an action: Execute is a worker thread, not the tray's STA UI loop.
@@ -100,7 +104,7 @@ The host's path dialogs remember ten file and ten folder values. Ctrl+Del remove
 ## Core types useful to programmers
 
 - `Hotkey.Parse`, `MouseGesture.Parse`, `Configuration.Parse`: normalized declarations and validation, without reserving native shortcuts.
-- `Binding`, `TriggerKind`, `ActionMetadata`, `ActionInputKind`, `ActionCategory`, `WatchSettings`: shared data.
+- `Binding` (`HasTrigger` and config `SourceLine`), `TriggerKind` (including `Unbound`), `ActionMetadata`, `ActionInputKind`, `ActionCategory`, `WatchSettings`: shared data.
 - `BindingConflicts.Overlap`, `ShortcutText.MatchesBinding`, `CommonShortcuts.Find`: structural/text/risk rules. They do not prove a key is unused by Windows or another app.
 - `RecentPathHistory`: immutable MRU ordering/removal/capacity; persistence belongs to the desktop adapter.
 - `ExecutionGate`: epoch-based invalidation across Enabled/Stopped transitions.

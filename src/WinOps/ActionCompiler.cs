@@ -110,13 +110,13 @@ public sealed class PreparedReload : IDisposable
         {
             var errors = new List<string>();
             try { result.Bindings = ActionFiles.ReadBindings(directory, File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8)); }
-            catch (Exception ex) { errors.Add(ex.Message); }
+            catch (Exception ex) { errors.Add($"Loading configuration: {ErrorText.Message(ex)}"); }
             var files = Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs");
             foreach (var file in files.Order(StringComparer.OrdinalIgnoreCase))
             {
+                var name = Path.GetFileNameWithoutExtension(file);
                 try
                 {
-                    var name = Path.GetFileNameWithoutExtension(file);
                     var source = File.ReadAllText(file, Encoding.UTF8);
                     if (current.TryGetValue(name, out var old) && old.Fingerprint == ActionCompiler.Fingerprint(source))
                         result.Actions.Add(name, old);
@@ -127,7 +127,7 @@ public sealed class PreparedReload : IDisposable
                         result.Actions.Add(name, action);
                     }
                 }
-                catch (Exception ex) { errors.Add(ex.Message); }
+                catch (Exception ex) { errors.Add($"Loading action '{name}' ({Path.GetFileName(file)}): {ErrorText.Message(ex)}"); }
             }
             result.Bindings = result.Bindings.Select(binding =>
             {
@@ -139,7 +139,7 @@ public sealed class PreparedReload : IDisposable
             foreach (var binding in result.Bindings)
             {
                 if (binding.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder && !watchKeys.Add($"{binding.Kind}:{binding.Path}"))
-                    errors.Add($"Duplicate resolved watch path: {binding.Path}");
+                    errors.Add(ErrorText.ConfigLine(binding.SourceLine, binding.ActionName, $"Duplicate resolved watch path: {binding.Path}"));
                 if (!result.Actions.ContainsKey(binding.ActionName))
                     errors.Add($"Action '{binding.ActionName}' for '{binding.Text}' is missing or invalid. Expected Actions\\{binding.ActionName}.cs (case-sensitive class name).");
                 else if (binding.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)
@@ -150,9 +150,9 @@ public sealed class PreparedReload : IDisposable
                         errors.Add($"Action '{binding.ActionName}' requires {input} input, which does not match '{binding.Kind}'.");
                 }
                 if (binding.Kind == TriggerKind.WatchFolder && !Directory.Exists(binding.Path))
-                    errors.Add($"Watch folder does not exist: {binding.Path}");
+                    errors.Add(ErrorText.ConfigLine(binding.SourceLine, binding.ActionName, $"Watch folder does not exist: {binding.Path}"));
                 if (binding.Kind == TriggerKind.WatchFile && !File.Exists(binding.Path))
-                    errors.Add($"Watch file does not exist: {binding.Path}");
+                    errors.Add(ErrorText.ConfigLine(binding.SourceLine, binding.ActionName, $"Watch file does not exist: {binding.Path}"));
             }
             if (errors.Count != 0) throw new InvalidOperationException(string.Join(Environment.NewLine, errors));
             return result;

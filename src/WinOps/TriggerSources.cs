@@ -36,9 +36,16 @@ public sealed class TriggerSources : IDisposable
                 }, warn);
             foreach (var binding in bindings.Where(b => b.Kind is TriggerKind.WatchFile or TriggerKind.WatchFolder))
             {
-                var interval = intervals?.GetValueOrDefault(binding.ActionName) ?? TimeSpan.Zero;
-                if (interval > TimeSpan.Zero) _polls.Add(new PollingWatch(binding, hostDirectory, interval, () => _enabled, epoch, dispatch, warn));
-                else _watches.Add(new WatchedPath(binding, hostDirectory, () => _enabled, epoch, dispatch, warn));
+                try
+                {
+                    var interval = intervals?.GetValueOrDefault(binding.ActionName) ?? TimeSpan.Zero;
+                    if (interval > TimeSpan.Zero) _polls.Add(new PollingWatch(binding, hostDirectory, interval, () => _enabled, epoch, dispatch, warn));
+                    else _watches.Add(new WatchedPath(binding, hostDirectory, () => _enabled, epoch, dispatch, warn));
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException($"Loading {binding.Kind} for action '{binding.ActionName}' ('{binding.Text}'): {ErrorText.Message(ex)}", ex);
+                }
             }
         }
         catch { Dispose(); throw; }

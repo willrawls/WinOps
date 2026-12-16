@@ -148,7 +148,7 @@ internal static partial class Program
     private static void TestDialogs()
     {
         var output = Path.Combine(AppContext.BaseDirectory, "ui"); Directory.CreateDirectory(output);
-        foreach (var kind in Enum.GetValues<TriggerKind>())
+        foreach (var kind in Enum.GetValues<TriggerKind>().Where(kind => kind != TriggerKind.Unbound))
         {
             var root = Fixture("dialog-" + kind);
             if (kind == TriggerKind.HotkeyMouse)

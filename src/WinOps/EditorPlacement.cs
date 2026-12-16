@@ -31,7 +31,10 @@ public static class EditorPlacement
     }
 
     // Wait for a title/handle match, favoring new or foreground windows; retry placement after geometry restoration.
-    public static async Task FollowOpen(string path, Rectangle target, IReadOnlyDictionary<nint, string> before, Action<string>? warning)
+    public static Task FollowOpen(string path, Rectangle target, IReadOnlyDictionary<nint, string> before, Action<string>? warning)
+        => FollowOpen(path, target, before, warning, false);
+
+    internal static async Task FollowOpen(string path, Rectangle target, IReadOnlyDictionary<nint, string> before, Action<string>? warning, bool goToEnd)
     {
         try
         {
@@ -52,6 +55,15 @@ public static class EditorPlacement
                 Move(chosen.Key, target);
                 await Task.Delay(500).ConfigureAwait(false);
                 Move(chosen.Key, target); // Some editors restore their saved geometry after showing the window.
+                if (goToEnd)
+                {
+                    // The user may have changed tabs while the editor loaded. Recheck the file title,
+                    // then ask Windows for foreground focus before sending any keys.
+                    var current = Windows();
+                    if (!current.TryGetValue(chosen.Key, out var title) || !title.Contains(name, StringComparison.OrdinalIgnoreCase) ||
+                        !EditorNavigation.TryGoToEnd(chosen.Key))
+                        warning?.Invoke($"Opened '{path}', but could not send Ctrl+End to its editor window.");
+                }
                 return;
             }
             warning?.Invoke($"Could not locate the Notepad/Notepad++ window for '{path}' to place it on the mouse monitor.");

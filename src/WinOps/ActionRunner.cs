@@ -28,15 +28,19 @@ public sealed class ActionRunner(LogFile log, Action<string> reportError)
                 action.Execute(context with
                 {
                     Warning = message => log.Warning($"[{name}] {message}"),
-                    Error = message => log.Error($"[{name}] {message}")
+                    Error = message =>
+                    {
+                        log.Error($"Action '{name}' reported an error: {message}");
+                        reportError(ErrorText.Notification($"Action '{name}' reported an error", message));
+                    }
                 });
                 return true;
             });
         }
         catch (Exception ex)
         {
-            log.Error($"Action '{name}' failed.", ex);
-            reportError($"Action '{name}' failed. See WinOps.log for details.");
+            log.Error($"Running action '{name}' failed (trigger: {(context.IsManual ? "manual" : context.TriggerKind.ToString())}).", ex);
+            reportError(ErrorText.Notification($"Action '{name}' failed", ex));
             return false;
         }
         finally { Interlocked.Exchange(ref _busy, 0); }

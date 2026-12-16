@@ -44,7 +44,7 @@ public readonly record struct Hotkey(uint Modifiers, uint VirtualKey)
     }
 }
 
-public enum TriggerKind { Hotkey, HotkeyMouse, WatchFolder, WatchFile }
+public enum TriggerKind { Hotkey, HotkeyMouse, WatchFolder, WatchFile, Unbound }
 
 public sealed record MouseGesture(uint Modifiers, uint VirtualKey, string Button)
 {
@@ -69,6 +69,8 @@ public sealed record MouseGesture(uint Modifiers, uint VirtualKey, string Button
 public sealed record Binding(Hotkey Hotkey, string Text, string ActionName)
 {
     public TriggerKind Kind { get; init; }
+    public bool HasTrigger => Kind != TriggerKind.Unbound;
+    public int SourceLine { get; init; }
     public MouseGesture? Mouse { get; init; }
     public string? Path { get; init; }
     public string ConfigLine => (Kind switch
@@ -84,23 +86,31 @@ public static class Configuration
     {
         var bindings = new List<Binding>();
         var errors = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var lines = content.Replace("\r", "").Split('\n');
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i].Trim();
             if (line.Length == 0 || line.StartsWith('#') || line.StartsWith(';')) continue;
+            string? actionName = null;
             try
             {
                 var equals = line.LastIndexOf('=');
-                if (equals <= 0 || equals == line.Length - 1)
-                    throw new FormatException("Expected Hotkey=ActionName.");
+                if (equals < 0 || equals == line.Length - 1)
+                    throw new FormatException("Expected Hotkey=ActionName or =ActionName for an unbound action.");
                 var keyText = line[..equals].Trim();
-                var action = line[(equals + 1)..].Trim();
+                var action = actionName = line[(equals + 1)..].Trim();
                 if (!Regex.IsMatch(action, @"^[A-Za-z_][A-Za-z0-9_]*$"))
                     throw new FormatException($"Invalid action name '{action}'. Use a C# class/file name without .cs.");
                 Binding binding;
                 string identity;
+                if (keyText.Length == 0)
+                {
+                    // An explicit manual-only declaration is validated like any other action reference.
+                    // It has no key identity, so separate/repeated unbound entries never reserve key zero.
+                    bindings.Add(new Binding(default, "", action) { Kind = TriggerKind.Unbound, SourceLine = i + 1 });
+                    continue;
+                }
                 if (keyText.StartsWith("HotkeyMouse:", StringComparison.OrdinalIgnoreCase))
                 {
                     var text = keyText[12..].Trim();
@@ -124,14 +134,15 @@ public static class Configuration
                     binding = new Binding(hotkey, keyText, action);
                     identity = $"Key:{hotkey.Modifiers}:{hotkey.VirtualKey}";
                 }
-                if (!seen.Add(identity) && (validateWatchDuplicates || binding.Kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse))
-                    throw new FormatException($"Duplicate hotkey or watch trigger '{keyText}'.");
-                bindings.Add(binding);
+                if (seen.TryGetValue(identity, out var previous) && (validateWatchDuplicates || binding.Kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse))
+                    throw new FormatException($"Duplicate hotkey or watch trigger '{keyText}', already used by action '{previous}'.");
+                seen.TryAdd(identity, action);
+                bindings.Add(binding with { SourceLine = i + 1 });
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException or NotSupportedException)
-            { errors.Add($"WinOps.config({i + 1}): {ex.Message}"); }
+            { errors.Add(ErrorText.ConfigLine(i + 1, actionName, ex.Message)); }
         }
-        if (bindings.Count > 0xBFFF) errors.Add("Too many hotkey bindings.");
+        if (bindings.Count(binding => binding.Kind == TriggerKind.Hotkey) > 0xBFFF) errors.Add("Too many hotkey bindings.");
         if (errors.Count != 0) throw new FormatException(string.Join(Environment.NewLine, errors));
         return bindings;
     }

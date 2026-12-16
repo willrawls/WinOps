@@ -21,7 +21,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
         var next = new Dictionary<Hotkey, (int Id, Binding Binding)>();
         var added = new List<int>();
         var errors = new List<string>();
-        foreach (var binding in bindings)
+        foreach (var binding in bindings.Where(binding => binding.Kind == TriggerKind.Hotkey))
         {
             if (_registered.TryGetValue(binding.Hotkey, out var existing))
                 next.Add(binding.Hotkey, (existing.Id, binding));
@@ -36,7 +36,7 @@ public sealed class HotkeyWindow : NativeWindow, IDisposable
                 else
                 {
                     var error = Marshal.GetLastWin32Error();
-                    errors.Add($"Cannot register '{binding.Text}': {new Win32Exception(error).Message} (Windows error {error}). The hotkey may already be in use or reserved.");
+                    errors.Add($"Cannot register '{binding.Text}' for action '{binding.ActionName}': {new Win32Exception(error).Message} (Windows error {error}). The hotkey may already be in use or reserved.");
                 }
             }
         }
