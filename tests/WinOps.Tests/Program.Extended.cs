@@ -265,7 +265,7 @@ internal static partial class Program
             var actionOperations = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Actions");
             Equal(string.Join('|', actionOperations.DropDownItems.Cast<ToolStripItem>().Select(i => i.Text)), "Templates|New|Edit|Run");
             var newMenu = actionOperations.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.Text == "New");
-            Equal(string.Join('|', menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text)), "Run at login|Enabled|Restart|Reload Now|Open|Actions|Exit");
+            Equal(string.Join('|', menu.Items.OfType<ToolStripMenuItem>().Select(item => item.Text)), "Run at login|Enabled|Restart|Reload Now|Open|Actions|Will’s WinOps|Exit");
             var runMenu = actionOperations.DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.Text == "Run");
             Contains(runMenu.DropDownItems[^1].Text!, "trigger(s)"); Equal(runMenu.DropDownItems[^1].Enabled, false);
             var openMenu = menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Open");
@@ -300,6 +300,14 @@ internal static partial class Program
             click.Invoke(icon, [new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0)]);
             PumpUntil(() => Count() > count);
             Equal(File.ReadAllLines(log.Path).Length, 1);
+            // Single-click opens the real workspace, while double-click above still only reloads.
+            Thread.Sleep(SystemInformation.DoubleClickTime + 60);
+            click.Invoke(icon, [new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0)]);
+            PumpUntil(() => Application.OpenForms.OfType<WorkspaceWindow>().Any(form => form.Visible));
+            var workspace = Application.OpenForms.OfType<WorkspaceWindow>().Single();
+            workspace.Close(); Application.DoEvents(); Equal(workspace.Visible, false); Equal(workspace.IsDisposed, false);
+            menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Will’s WinOps").PerformClick();
+            Equal(workspace.Visible, true); Equal(Application.OpenForms.OfType<WorkspaceWindow>().Count(), 1);
             PostMessage(window.Handle, 0x10, 0, 0);
             PumpUntil(() => File.ReadAllText(log.Path).Contains("[SHUTDOWN]"));
             closed = true;

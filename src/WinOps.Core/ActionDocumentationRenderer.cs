@@ -19,7 +19,7 @@ public static class ActionDocumentationRenderer
         text.Append("Generated from the last successfully loaded configuration and action files.\n\n");
         text.Append("The tray's **Actions → Run** submenu lists every loaded action, including unbound ones. Click an action to run it; actions requiring a path open a file/folder input dialog with Browse. Descriptions below come from each action's read-only `Description` property.\n\n");
         text.Append("WinOps runs in the system tray and optionally starts at sign-in. Right-click for **Actions → New → Hotkey**, **Hotkey+Mouse**, **Watch Folder**, or **Watch File**. ");
-        text.Append("Choose an action or **New Action…** to name an action and select a template by full path or Browse. Single-click the tray to open configuration; double-click to reload. ");
+        text.Append("Choose an action or **New Action…** to name an action and select a template by full path or Browse. Single-click the tray to open **Will’s WinOps**; double-click to reload. **Settings → Help** opens the documentation. Sidebar expansion is remembered between sessions, with Actions or Templates always expanded. ");
         text.Append("The checked **Enabled** item toggles to **Stopped**, blocking new executions and discarding pending watch events. Existing executions finish. ");
         text.Append("Save a top-level `Actions/*.cs` file to compile and reload it automatically. A failed reload keeps the previous working configuration active; see `WinOps.log` for details. ");
         text.Append("Action exceptions are logged and later hotkeys remain usable. See [README.md](README.md) for configuration, templates, deployment, and limitations.\n\n");

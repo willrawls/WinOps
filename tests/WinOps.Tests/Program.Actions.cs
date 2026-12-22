@@ -86,10 +86,36 @@ internal static partial class Program
         });
         if (args.Contains("--ui"))
         {
+            Check("Workspace restores sidebar expansion and Help opens documentation", TestWorkspace);
             Check("Manual input dialog accepts folder/file paths and remembers the folder", TestInputDialogs);
             Check("Actions submenu prompts for input and executes with that full path", TestManualActionMenu);
         }
         if (args.Contains("--desktop")) Check("New window/mouse/common actions operate on a dedicated window", TestWindowActions);
+    }
+
+    private static void TestWorkspace()
+    {
+        var root = Fixture("workspace"); string? opened = null;
+        using (var window = new WorkspaceWindow(root, path => opened = path, _ => { }, _ => { }, () => { }, () => { }, _ => { }))
+        {
+            window.RefreshWorkspace([new("Existing", "Example action", ActionCategory.Common, ActionInputKind.None)], [], true);
+            window.Show(); Application.DoEvents();
+            ((Button)window.Controls.Find("SidebarActions", true).Single()).PerformClick();
+            var saved = JsonSerializer.Deserialize<SidebarState>(File.ReadAllText(Path.Combine(root, "WinOps.workspace.json")))!;
+            Equal(saved.ActionsExpanded, false); Equal(saved.TemplatesExpanded, true);
+            ((Button)window.Controls.Find("SidebarC#", true).Single()).PerformClick();
+            ((Button)window.Controls.Find("Help", true).Single()).PerformClick();
+            Equal(opened, Path.Combine(root, "README.md"));
+            window.Shutdown();
+        }
+        using var restored = new WorkspaceWindow(root, _ => { }, _ => { }, _ => { }, () => { }, () => { }, _ => { });
+        restored.Show(); Application.DoEvents();
+        Contains(((Button)restored.Controls.Find("SidebarTemplates", true).Single()).Text, "▾");
+        Contains(((Button)restored.Controls.Find("SidebarActions", true).Single()).Text, "▸");
+        Contains(((Button)restored.Controls.Find("SidebarC#", true).Single()).Text, "▸");
+        var output = Path.Combine(AppContext.BaseDirectory, "ui"); Directory.CreateDirectory(output);
+        using var bitmap = new Bitmap(restored.Width, restored.Height); restored.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+        bitmap.Save(Path.Combine(output, "Workspace.png")); restored.Shutdown();
     }
 
     private static void TestReports()

@@ -26,4 +26,5 @@ WinOps.log*
 WinOps.state.json*
 WinOps.status.json*
 WinOps.dialogs.json*
+WinOps.workspace.json*
 WinOps.config.*.tmp

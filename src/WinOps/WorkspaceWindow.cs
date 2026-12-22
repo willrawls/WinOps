@@ -1,0 +1,247 @@
+// Main workspace. All execution is delegated to the tray host so Stop, input prompts and error
+// handling remain identical whether the user runs an action from this window or the tray menu.
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace WinOps;
+
+public sealed class WorkspaceWindow : Form
+{
+    private readonly string _directory;
+    private readonly Action<string> _open, _run;
+    private readonly Action<TriggerKind> _create;
+    private readonly Action _reload, _toggle;
+    private readonly Action<string> _warning;
+    private readonly FlowLayoutPanel _sidebar = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8) };
+    private readonly FlowLayoutPanel _content = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(26) };
+    private readonly Button _enabled = new() { AutoSize = true };
+    private SidebarState _state;
+    private IReadOnlyList<ActionMetadata> _actions = [];
+    private IReadOnlyList<Binding> _bindings = [];
+    private string _selection = "Actions", _selectedName = "";
+    private bool _isEnabled;
+    private bool _exiting;
+    private string StatePath => Path.Combine(_directory, "WinOps.workspace.json");
+
+    public WorkspaceWindow(string directory, Action<string> open, Action<string> run,
+        Action<TriggerKind> create, Action reload, Action toggle, Action<string> warning)
+    {
+        (_directory, _open, _run, _create, _reload, _toggle, _warning) = (directory, open, run, create, reload, toggle, warning);
+        _state = LoadState();
+        Text = "Will’s WinOps"; Icon = AppIcons.Enabled;
+        Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi;
+        StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(1120, 760); MinimumSize = new Size(820, 560);
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 2 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 290)); layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 64)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(18, 10, 18, 10) };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.Controls.Add(new Label { Text = "☀  Will’s WinOps", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Anchor = AnchorStyles.Left });
+        header.Controls.Add(_enabled); _enabled.Click += (_, _) => _toggle();
+        layout.Controls.Add(header, 0, 0); layout.SetColumnSpan(header, 2);
+        layout.Controls.Add(_sidebar, 0, 1); layout.Controls.Add(_content, 1, 1); Controls.Add(layout);
+        _sidebar.BackColor = SystemColors.Control; _content.BackColor = SystemColors.Window;
+        // Closing the workspace leaves global actions running in the tray; Exit is still explicit.
+        FormClosing += (_, e) => { if (!_exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
+        _content.SizeChanged += (_, _) => ResizeContent();
+        BuildSidebar(); ShowSelection();
+    }
+
+    public void RefreshWorkspace(IEnumerable<ActionMetadata> actions, IReadOnlyList<Binding> bindings, bool enabled)
+    {
+        _actions = actions.OrderBy(a => a.Name, StringComparer.Ordinal).ToArray(); _bindings = bindings; _isEnabled = enabled;
+        _enabled.Text = enabled ? "✓ Enabled" : "Stopped";
+        BuildSidebar(); ShowSelection();
+    }
+
+    public void OpenWorkspace()
+    {
+        if (!Visible) Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    public void Shutdown() { _exiting = true; Close(); }
+
+    private SidebarState LoadState()
+    {
+        try { return (File.Exists(StatePath) ? JsonSerializer.Deserialize<SidebarState>(File.ReadAllText(StatePath)) : null)?.Normalize() ?? new(); }
+        catch (Exception ex) { _warning("Could not read sidebar preferences: " + ex.Message); return new(); }
+    }
+
+    private void ToggleNode(string node)
+    {
+        _state = _state.Toggle(node);
+        SaveState(); BuildSidebar();
+    }
+    private void SaveState()
+    {
+        try
+        {
+            File.WriteAllText(StatePath + ".tmp", JsonSerializer.Serialize(_state), new System.Text.UTF8Encoding(false));
+            File.Move(StatePath + ".tmp", StatePath, overwrite: true);
+        }
+        catch (Exception ex) { _warning("Could not save sidebar preferences: " + ex.Message); }
+    }
+
+    private static string LabelFor(string name) => Regex.Replace(name, "(?<!^)([A-Z])", " $1");
+    private Button Nav(string label, Action click, int indent = 0, bool selected = false)
+    {
+        var button = new Button { Text = label, AccessibleName = label, Name = Regex.Replace(label, "[^A-Za-z0-9]", ""), Width = 250 - indent, AutoSize = false,
+            Height = Math.Max(34, TextRenderer.MeasureText(label, Font, new Size(220 - indent, 0), TextFormatFlags.WordBreak).Height + 12),
+            Margin = new Padding(indent, 1, 0, 1), FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = selected ? SystemColors.Highlight : SystemColors.Control,
+            ForeColor = selected ? SystemColors.HighlightText : SystemColors.ControlText };
+        button.FlatAppearance.BorderSize = 0; button.Click += (_, _) => click(); return button;
+    }
+
+    private void Heading(string name, bool expanded, Action? add = null, Action<Control>? more = null, int indent = 0)
+    {
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(indent, 7, 0, 0) };
+        var title = Nav((expanded ? "▾ " : "▸ ") + name, () => ToggleNode(name)); title.Width = add == null ? 250 - indent : 178;
+        title.Name = "Sidebar" + name; title.Font = new Font(Font, FontStyle.Bold); row.Controls.Add(title);
+        if (more != null)
+        {
+            var options = new Button { Text = "…", AccessibleName = name + " options", Width = 32, Height = 34 };
+            options.Click += (_, _) => more(options); row.Controls.Add(options);
+        }
+        if (add != null)
+        {
+            var plus = new Button { Text = "+", AccessibleName = "New " + name.TrimEnd('s'), Width = 32, Height = 34 };
+            plus.Click += (_, _) => add(); row.Controls.Add(plus);
+        }
+        _sidebar.Controls.Add(row);
+    }
+
+    private void BuildSidebar()
+    {
+        _sidebar.SuspendLayout();
+        while (_sidebar.Controls.Count > 0) { var old = _sidebar.Controls[0]; _sidebar.Controls.Remove(old); old.Dispose(); }
+        Heading("Actions", _state.ActionsExpanded, ShowNewMenu, control => Popup(control, ("Configuration", () => Select("Configuration")), ("Open actions folder", () => _open(Path.Combine(_directory, "Actions"))), ("Reload actions", _reload)));
+        if (_state.ActionsExpanded)
+            foreach (var action in _actions) _sidebar.Controls.Add(Nav(LabelFor(action.Name), () => Select("Action", action.Name), 14, _selection == "Action" && _selectedName == action.Name));
+        Heading("Templates", _state.TemplatesExpanded, NewTemplate, control => Popup(control, ("Open templates folder", () => _open(Path.Combine(_directory, "Templates")))));
+        if (_state.TemplatesExpanded)
+        {
+            Heading("C#", _state.CSharpExpanded, indent: 12);
+            if (_state.CSharpExpanded)
+                foreach (var file in TemplateFiles()) _sidebar.Controls.Add(Nav(Path.GetFileName(file), () => Select("Template", file), 28, _selection == "Template" && _selectedName == file));
+        }
+        _sidebar.Controls.Add(Nav("Configuration", () => Select("Configuration"), selected: _selection == "Configuration"));
+        _sidebar.Controls.Add(Nav("Log", () => Select("Log"), selected: _selection == "Log"));
+        Heading("Settings", _state.SettingsExpanded);
+        if (_state.SettingsExpanded)
+        {
+            _sidebar.Controls.Add(Nav("Preferences", () => Select("Settings"), 14, _selection == "Settings"));
+            _sidebar.Controls.Add(Nav("Help", () => _open(Path.Combine(_directory, "README.md")), 14));
+        }
+        _sidebar.ResumeLayout();
+    }
+
+    private string[] TemplateFiles()
+    {
+        var folder = Path.Combine(_directory, "Templates");
+        try { return Directory.Exists(folder) ? Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories).Order(StringComparer.OrdinalIgnoreCase).ToArray() : []; }
+        catch (Exception ex) { _warning("Could not list templates: " + ex.Message); return []; }
+    }
+
+    private void Select(string selection, string name = "") { _selection = selection; _selectedName = name; BuildSidebar(); ShowSelection(); }
+    private void AddText(string text, bool heading = false)
+    {
+        _content.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(650, 0),
+            Margin = new Padding(0, 0, 0, 18), Font = heading ? new Font(Font.FontFamily, 20, FontStyle.Bold) : Font });
+    }
+    private void Command(string label, Action action, bool enabled = true)
+    {
+        var button = new Button { Text = label, AutoSize = true, MinimumSize = new Size(130, 38), Enabled = enabled, Margin = new Padding(0, 0, 8, 10) };
+        button.Click += (_, _) => action(); _content.Controls.Add(button);
+    }
+    private void ShowSelection()
+    {
+        _content.SuspendLayout();
+        while (_content.Controls.Count > 0) { var old = _content.Controls[0]; _content.Controls.Remove(old); old.Dispose(); }
+        if (_selection == "Action" && _actions.FirstOrDefault(a => a.Name == _selectedName) is { } action)
+        {
+            AddText(LabelFor(action.Name), true); AddText(action.Description);
+            AddText(string.Join(Environment.NewLine, _bindings.Where(b => b.ActionName == action.Name).Select(b => b.HasTrigger ? b.Text : "Manual only").DefaultIfEmpty("Manual only")));
+            Command("Run", () => _run(action.Name), _isEnabled);
+            Command("Edit action", () => _open(Path.Combine(_directory, "Actions", action.Name + ".cs")));
+            Command("New trigger…", ShowNewMenu);
+        }
+        else if (_selection == "Template")
+        {
+            AddText(Path.GetFileName(_selectedName), true); AddText("Templates → C#");
+            Command("Edit template", () => _open(_selectedName)); Command("New action…", ShowNewMenu);
+        }
+        else if (_selection is "Configuration" or "Log")
+        {
+            AddText(_selection, true);
+            var path = Path.Combine(_directory, _selection == "Log" ? "WinOps.log" : "WinOps.config");
+            Command("Open in editor", () => _open(path)); if (_selection == "Configuration") Command("Reload now", _reload);
+            try { var text = File.Exists(path) ? File.ReadAllText(path) : "File does not exist yet.";
+                _content.Controls.Add(new TextBox { Multiline = true, ReadOnly = true, Text = text.Length > 32000 ? text[^32000..] : text, Height = 380, Width = 650, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 10) }); }
+            catch (Exception ex) { AddText("Could not read file: " + ex.Message); }
+        }
+        else if (_selection == "Settings")
+        {
+            AddText("Settings", true); Command(_isEnabled ? "Stop actions" : "Enable actions", _toggle);
+            Command((File.Exists(StartupShortcut.ShortcutPath) ? "✓ " : "") + "Run at login", () =>
+            {
+                try { if (File.Exists(StartupShortcut.ShortcutPath)) StartupShortcut.Uninstall(); else StartupShortcut.Install(); ShowSelection(); }
+                catch (Exception ex) { _warning("Could not change startup setting: " + ex.Message); MessageBox.Show(this, ex.Message, "WinOps startup setting", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            });
+            Command("Reload now", _reload); Command("Open documentation", () => _open(Path.Combine(_directory, "README.md")));
+            AddText("Closing this window keeps WinOps running in the tray. Sidebar expansion is remembered automatically.");
+        }
+        else
+        {
+            AddText("Actions", true); AddText("Select an action in the sidebar to run it or edit its source.");
+            Command("New action…", ShowNewMenu); Command("Open configuration", () => Select("Configuration"));
+        }
+        ResizeContent(); _content.ResumeLayout();
+    }
+    private void ResizeContent()
+    {
+        var width = Math.Max(180, _content.ClientSize.Width - _content.Padding.Horizontal - 24);
+        foreach (Control control in _content.Controls)
+        { if (control is Label label) label.MaximumSize = new Size(width, 0); else if (control is TextBox) control.Width = width; }
+    }
+    private void ShowNewMenu() => Popup(_content,
+        ("Hotkey", () => _create(TriggerKind.Hotkey)), ("Hotkey + mouse", () => _create(TriggerKind.HotkeyMouse)),
+        ("Watch folder", () => _create(TriggerKind.WatchFolder)), ("Watch file", () => _create(TriggerKind.WatchFile)));
+    private void NewTemplate()
+    {
+        using var dialog = new Form { Text = "New C# template — WinOps", Font = Font, StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(720, 240), MinimumSize = new Size(600, 260) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 5 };
+        var name = new TextBox { Text = "MyTemplate.cs", Dock = DockStyle.Top };
+        var template = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top, DisplayMember = "Name" };
+        foreach (var file in TemplateFiles()) template.Items.Add(new FileInfo(file));
+        if (template.Items.Count > 0) template.SelectedIndex = 0;
+        layout.Controls.Add(new Label { Text = "Template filename", AutoSize = true }); layout.Controls.Add(name);
+        layout.Controls.Add(new Label { Text = "Copy from", AutoSize = true }); layout.Controls.Add(template);
+        var save = new Button { Text = "Create and edit", AutoSize = true, Enabled = template.Items.Count > 0 };
+        layout.Controls.Add(save); dialog.Controls.Add(layout); dialog.AcceptButton = save;
+        save.Click += (_, _) =>
+        {
+            try
+            {
+                var identifier = Path.GetFileNameWithoutExtension(name.Text.Trim());
+                if (!Regex.IsMatch(name.Text.Trim(), @"^[A-Za-z_][A-Za-z0-9_]*(\.cs)?$")) throw new ArgumentException("Enter a C# class name or .cs filename.");
+                var source = (FileInfo)template.SelectedItem!;
+                var path = Path.Combine(_directory, "Templates", identifier + ".cs");
+                // CreateNew preserves existing templates even if another editor creates one concurrently.
+                var renamed = NewTriggerService.RenameTemplate(File.ReadAllText(source.FullName), identifier);
+                using (var output = new StreamWriter(new FileStream(path, FileMode.CreateNew, FileAccess.Write), new System.Text.UTF8Encoding(false))) output.Write(renamed);
+                _state = _state with { TemplatesExpanded = true, CSharpExpanded = true };
+                SaveState(); dialog.DialogResult = DialogResult.OK; Select("Template", path); _open(path);
+            }
+            catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "Could not create template", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        };
+        dialog.ShowDialog(this);
+    }
+    private static void Popup(Control anchor, params (string Label, Action Click)[] commands)
+    {
+        var menu = new ContextMenuStrip();
+        foreach (var command in commands) menu.Items.Add(command.Label, null, (_, _) => command.Click());
+        menu.Closed += (_, _) => menu.Dispose(); menu.Show(anchor, new Point(0, Math.Min(40, anchor.Height)));
+    }
+}

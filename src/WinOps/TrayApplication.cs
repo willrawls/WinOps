@@ -36,6 +36,7 @@ public sealed class TrayApplication : ApplicationContext
     private bool _firstLoad = true;
     private bool _prompting;
     private string? _lastError;
+    private WorkspaceWindow? _workspace;
 
     public TrayApplication(string directory, LogFile log) : this(directory, log, null) { }
 
@@ -67,6 +68,7 @@ public sealed class TrayApplication : ApplicationContext
         openMenu.DropDownItems.Add("Log", null, (_, _) => Open(log.Path));
         openMenu.DropDownItems.Add("Documentation", null, (_, _) => Open(Path.Combine(directory, "README.md")));
         menu.Items.Add(actionOperations);
+        menu.Items.Add("Will’s WinOps", null, (_, _) => ShowWorkspace());
         var reloadItem = menu.Items.Add("Reload Now", null, (_, _) => RequestReload());
         var restartItem = menu.Items.Add("Restart", null, (_, _) =>
         {
@@ -99,7 +101,7 @@ public sealed class TrayApplication : ApplicationContext
                 NotifyError(ErrorText.Notification("Cannot open WinOps.log", ex));
             }
         };
-        _singleClick.Tick += (_, _) => { _singleClick.Stop(); Open(Path.Combine(directory, "WinOps.config")); };
+        _singleClick.Tick += (_, _) => { _singleClick.Stop(); ShowWorkspace(); };
         _tray.MouseClick += (_, e) =>
         {
             if (e.Button != MouseButtons.Left || Environment.TickCount64 < _ignoreClickUntil) return;
@@ -187,6 +189,7 @@ public sealed class TrayApplication : ApplicationContext
         if (_actionsMenu.DropDownItems.Count == 0) _actionsMenu.DropDownItems.Add(new ToolStripMenuItem("No actions loaded") { Enabled = false });
         _actionsMenu.DropDownItems.Add(new ToolStripSeparator());
         _actionsMenu.DropDownItems.Add(_status);
+        RefreshWorkspace();
     }
 
     // List editable top-level files independently of compilation success so broken source remains repairable.
@@ -372,7 +375,18 @@ public sealed class TrayApplication : ApplicationContext
         _status.Text = $"{_bindings.Count(binding => binding.HasTrigger)} trigger(s)" + (_lastError == null ? "" : " — reload failed");
         _tray.Text = !_execution.Enabled ? "WinOps — stopped" : _lastError == null ? "WinOps — enabled" : "WinOps — check log";
         _tray.Icon = !_execution.Enabled ? AppIcons.Stopped : _lastError == null ? AppIcons.Enabled : AppIcons.Warning;
+        RefreshWorkspace();
     }
+    // One reusable modeless window. Its Run command uses the same menu entry as tray execution.
+    internal void ShowWorkspace()
+    {
+        _workspace ??= new WorkspaceWindow(_directory, Open, name =>
+        {
+            _actionsMenu.DropDownItems.OfType<ToolStripMenuItem>().FirstOrDefault(item => (string?)item.Tag == name)?.PerformClick();
+        }, NewTrigger, RequestReload, ToggleEnabled, message => _log.Warning(message));
+        RefreshWorkspace(); _workspace.OpenWorkspace();
+    }
+    private void RefreshWorkspace() => _workspace?.RefreshWorkspace(_actions.Values.Select(a => a.Metadata), _bindings, _execution.Enabled);
     // Publish a compact machine-local health snapshot; this file is excluded from source-trigger loops.
     private void WriteStatus()
     {
@@ -413,6 +427,7 @@ public sealed class TrayApplication : ApplicationContext
         _closing = true; _execution.SetEnabled(false); _sources?.Dispose(); _watcher.Dispose(); _foreground.Dispose();
         _debounce.Stop(); _debounce.Dispose(); _singleClick.Stop(); _singleClick.Dispose(); _hotkeys.Dispose();
         _scanHealth.Stop(); _scanHealth.Dispose();
+        _workspace?.Shutdown(); _workspace?.Dispose();
         foreach (var action in _actions.Values) action.Dispose();
         _tray.Visible = false; _tray.ContextMenuStrip?.Dispose(); _tray.Dispose(); _dispatcher.Dispose();
         _log.Shutdown("WinOps stopped.");
