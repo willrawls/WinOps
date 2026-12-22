@@ -12,18 +12,18 @@ The tray's **Actions → Run** submenu lists every loaded action, including unbo
 
 WinOps runs in the system tray and optionally starts at sign-in. Right-click for **Actions → New → Hotkey**, **Hotkey+Mouse**, **Watch Folder**, or **Watch File**. Choose an action or **New Action…** to name an action and select a template by full path or Browse. Single-click the tray to open configuration; double-click to reload. The checked **Enabled** item toggles to **Stopped**, blocking new executions and discarding pending watch events. Existing executions finish. Save a top-level `Actions/*.cs` file to compile and reload it automatically. A failed reload keeps the previous working configuration active; see `WinOps.log` for details. Action exceptions are logged and later hotkeys remain usable. See [README.md](README.md) for configuration, templates, deployment, and limitations.
 
-Folder actions receive `context.FolderPath`; file actions receive `context.FilePath` (absolute paths). Both also receive `ChangedPath` and `ChangeType`. Watches cover immediate children and coalesce bursts. The log contains only startup, shutdown, warnings, and errors. Use **Actions → Edit** for action code and **Actions → Templates** for templates. See [README.md](README.md) for template examples and watch setup.
+Folder actions receive `context.FolderPath`; file actions receive `context.FilePath` (absolute paths). Both also receive `ChangedPath` and `ChangeType`. Watches cover immediate children and coalesce bursts. The log contains only startup, shutdown, warnings, and errors. Click an error notification to open WinOps.log at the end. Config entries such as `=CopyTimestamp` declare an action without assigning a trigger. Use **Actions → Edit** for action code and **Actions → Templates** for templates. See [README.md](README.md) for template examples and watch setup.
 
 | Action | Hotkey | Hotkey + mouse | Folder to watch | File to watch | Source |
 | --- | --- | --- | --- | --- | --- |
-| `CopyTimestamp` | `Ctrl+Shift+Alt+D` | — | — | — | [Actions/CopyTimestamp.cs](Actions/CopyTimestamp.cs) |
+| `CopyTimestamp` | Unbound | — | — | — | [Actions/CopyTimestamp.cs](Actions/CopyTimestamp.cs) |
 | `CopyWindowSummary` | `Ctrl+Shift+Alt+I` | — | — | — | [Actions/CopyWindowSummary.cs](Actions/CopyWindowSummary.cs) |
 | `FileFingerprint` | `Ctrl+Shift+Alt+H` | — | — | `%USERPROFILE%\Documents\WinOps\Notes.txt` | [Actions/FileFingerprint.cs](Actions/FileFingerprint.cs) |
 | `FolderSnapshot` | `Ctrl+Shift+Alt+S` | — | `%USERPROFILE%\Documents\WinOps\Inbox` | — | [Actions/FolderSnapshot.cs](Actions/FolderSnapshot.cs) |
 | `MoveToOtherMonitor` | `Ctrl+Shift+Alt+Equals` | — | — | — | [Actions/MoveToOtherMonitor.cs](Actions/MoveToOtherMonitor.cs) |
 | `OpenReportsFolder` | `Ctrl+Shift+Alt+R` | — | — | — | [Actions/OpenReportsFolder.cs](Actions/OpenReportsFolder.cs) |
-| `PlayMouseClicks` | Unbound | — | — | — | [Actions/PlayMouseClicks.cs](Actions/PlayMouseClicks.cs) |
-| `RecordMouseClicks` | Unbound | — | — | — | [Actions/RecordMouseClicks.cs](Actions/RecordMouseClicks.cs) |
+| `PlayMouseClicks` | `Ctrl+Shift+Alt+J` | — | — | — | [Actions/PlayMouseClicks.cs](Actions/PlayMouseClicks.cs) |
+| `RecordMouseClicks` | `Ctrl+Shift+Alt+Q` | — | — | — | [Actions/RecordMouseClicks.cs](Actions/RecordMouseClicks.cs) |
 | `ToggleAlwaysOnTop` | `Ctrl+Shift+Alt+T` | — | — | — | [Actions/ToggleAlwaysOnTop.cs](Actions/ToggleAlwaysOnTop.cs) |
 
 ## CopyTimestamp
