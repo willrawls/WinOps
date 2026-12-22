@@ -152,6 +152,7 @@ public sealed class NewTriggerDialog : Form
         // Refresh only in-memory progress/results. A timer tick must never launch or repeat UI Automation calls.
         _scanProgress.Tick += (_, _) => RefreshAvailabilityFromSnapshot();
         Shown += (_, _) => { if (!IsWatch) _scanProgress.Start(); };
+        DarkOwlTheme.Apply(this); RefreshAvailabilityFromSnapshot();
     }
 
     public static string DisplayName(TriggerKind kind) => kind switch

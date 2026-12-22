@@ -10,6 +10,11 @@ public sealed class CopyNewFilesToRight : IWinOpsAction
     public string Description => "Recursively copy missing files from Source to Destination, preserving relative folders. Replace an existing destination file only when it is smaller than its source. Equal-sized/larger files are unchanged. Creates missing directories; never deletes files. Manual runs prompt for Source and Destination; configured triggers accept two folder arguments.";
     public ActionCategory Category => ActionCategory.FileSystem;
     public ActionInputKind Input => ActionInputKind.FolderPair;
+    public IReadOnlyList<ActionParameter> Parameters => new ActionParameter[]
+    {
+        new("Source", ActionInputKind.Folder, MustExist: true),
+        new("Destination", ActionInputKind.Folder)
+    };
 
     public void Execute(ActionContext context)
     {

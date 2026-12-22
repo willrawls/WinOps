@@ -77,7 +77,7 @@ public sealed class ActionInputDialog : Form
             _path.Text = _preferences.RecentPaths(_kind.Text == "Folder").FirstOrDefault() ?? _preferences.CurrentDirectory(); Preview();
         };
         SizeChanged += (_, _) => { _fullPath.MaximumSize = new Size(Math.Max(200, ClientSize.Width - 40), 0); description.MaximumSize = _fullPath.MaximumSize; };
-        _fullPath.MaximumSize = new Size(ClientSize.Width - 40, 0); Preview();
+        _fullPath.MaximumSize = new Size(ClientSize.Width - 40, 0); Preview(); DarkOwlTheme.Apply(this);
     }
 
     private void Preview() { _fullPath.Text = _kind.Text + ": " + _path.Text + "\nRecent paths: Ctrl+Del removes the selected history entry."; _tooltips.SetToolTip(_path, _path.Text + "\nCtrl+Del removes this entry from history only."); }

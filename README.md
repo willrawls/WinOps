@@ -31,6 +31,12 @@ The top-level menu is ordered **Run at login**, **Enabled/Stopped**, **Restart**
 
 ## Will’s WinOps workspace
 
+The workspace, menus and editors use the [Dark Owl palette](https://editorthemes.com/themes/dark-owl): a navy background, light text and blue selections. **Configuration** shows two columns, **Trigger** and **Action**, including each action's argument values. Double-click a row to edit it. Comments and blank lines remain in the file; they are not table rows. Invalid rows remain visible so they can be repaired.
+
+The row editor has Ctrl, Shift, Alt and Win toggles and a key count of one to three. Its key boxes allow only A–Z, 0–9 and punctuation. Shifted symbols such as `{`, `}`, `:`, `"`, `<`, `>` and `?` select the corresponding physical key and enable Shift. Choices use US QWERTY key positions. Function keys, arrows, locks, whitespace and numeric-pad keys are excluded from this editor; existing text configurations using them still run and can be edited with the external editor. Mouse gestures may have zero or one held key. Manual and watch bindings retain their trigger types.
+
+Choose the action in the same dialog. Actions declaring parameters get named fields; folder/file parameters have Browse and recent-path history. For `CopyNewFilesToRight`, these are Source and Destination. Actions without a parameter schema retain an optional comma-separated Arguments field. Save validates the prospective configuration, action, parameter paths and native hotkey availability before replacing that row. Other lines, comments and newline styles are preserved. Concurrent file edits or conflicting shortcuts reject the save without replacing the configuration.
+
 The main window lists individual actions under **Actions**, and C# templates under **Templates → C#**. Select an action to see its description and bindings, run it, or edit its source. The heading's **+** creates an action/trigger or template; **…** provides folder/configuration operations. Configuration and Log have their own pages. **Settings → Help** opens this guide using the registered Markdown handler or preferred editor.
 
 Run `WinOps.exe --show` to start a new WinOps instance with the workspace open. Tray/menu opens explicitly restore native visibility even when a startup shortcut or launcher requested hidden windows. A minimized workspace is restored; an off-screen workspace returns to the current monitor. Window-opening errors are logged and reported. Local health status includes the open-request count, actual native visibility and any opening error.

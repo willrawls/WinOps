@@ -8,6 +8,8 @@ Bitdefender's [Advanced Threat Defense documentation](https://www.bitdefender.co
 
 ## Local pure unit tests
 
+Configuration-table projection and row replacement (including LF/CRLF, comments, malformed rows and stale data), the restricted key whitelist and shifted-punctuation mapping are tested in Core. Actual Dark Owl rendering, double-click/modal editing, parameter collection, concurrent-save rejection and validation rollback are Windows CI integration checks. CI publishes configuration-table/editor screenshots; none of these GUI tests run locally.
+
 ```powershell
 dotnet run --project tests/WinOps.UnitTests/WinOps.UnitTests.csproj -c Release
 ```

@@ -78,7 +78,11 @@ public sealed class ActionCompiler
                     throw new InvalidOperationException($"{path}: WatchInterval must use whole seconds.");
                 watch = new WatchSettings(watcher.WatchPath, watcher.WatchInterval);
             }
-            var metadata = new ActionMetadata(name, instance.Description.Trim(), instance.Category, instance.Input, watch);
+            var parameters = instance.Parameters?.ToArray() ?? throw new InvalidOperationException($"{path}: Parameters cannot be null.");
+            if (parameters.Any(p => p == null || string.IsNullOrWhiteSpace(p.Name) || p.Input is not (ActionInputKind.None or ActionInputKind.File or ActionInputKind.Folder)) ||
+                parameters.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != parameters.Length)
+                throw new InvalidOperationException($"{path}: parameter names must be nonempty/unique and inputs must be None, File or Folder.");
+            var metadata = new ActionMetadata(name, instance.Description.Trim(), instance.Category, instance.Input, watch) { Parameters = Array.AsReadOnly(parameters) };
             return new CompiledAction(context, type, Fingerprint(source), metadata);
         }
         catch { context.Unload(); throw; }
@@ -103,13 +107,13 @@ public sealed class PreparedReload : IDisposable
     private bool _committed;
 
     // Build a candidate snapshot off the UI thread. Collect all file/config errors so the user can fix them together.
-    public static PreparedReload Prepare(string directory, IReadOnlyDictionary<string, CompiledAction> current)
+    public static PreparedReload Prepare(string directory, IReadOnlyDictionary<string, CompiledAction> current, string? configuration = null)
     {
         var result = new PreparedReload();
         try
         {
             var errors = new List<string>();
-            try { result.Bindings = ActionFiles.ReadBindings(directory, File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8)); }
+            try { result.Bindings = ActionFiles.ReadBindings(directory, configuration ?? File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8)); }
             catch (Exception ex) { errors.Add($"Loading configuration: {ErrorText.Message(ex)}"); }
             var files = Directory.GetFiles(Path.Combine(directory, "Actions"), "*.cs");
             foreach (var file in files.Order(StringComparer.OrdinalIgnoreCase))

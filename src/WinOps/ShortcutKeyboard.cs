@@ -126,7 +126,9 @@ public sealed class ShortcutKeyboard : UserControl
             {
                 var flag = ModifierFlag(token);
                 key.Checked = flag == 0 ? _selectedKey == token : (_modifiers & flag) != 0;
-                key.BackColor = key.Checked ? Color.LightSkyBlue : SystemColors.Control;
+                key.UseVisualStyleBackColor = false;
+                key.BackColor = key.Checked ? DarkOwlTheme.Selection : DarkOwlTheme.Surface;
+                key.ForeColor = key.Checked ? DarkOwlTheme.Accent : DarkOwlTheme.Foreground;
             }
             _selected.Text = "Key: " + (GestureText.Length == 0 ? "(none)" : GestureText) + (_selectedKey == null ? " — no regular key" : "");
         }

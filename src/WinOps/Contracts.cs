@@ -10,6 +10,8 @@ public interface IWinOpsAction
     // Optional defaults preserve compatibility with minimal actions implementing only Description and Execute.
     ActionCategory Category => ActionCategory.Common;
     ActionInputKind Input => ActionInputKind.None;
+    // Positional argument descriptions used by the configuration editor; keep getters side-effect free.
+    IReadOnlyList<ActionParameter> Parameters => Array.Empty<ActionParameter>();
     // Synchronous contract: the host catches exceptions only while this call remains on its serialized worker.
     void Execute(ActionContext context);
 }

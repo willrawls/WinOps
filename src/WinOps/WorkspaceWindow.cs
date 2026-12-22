@@ -13,6 +13,8 @@ public sealed class WorkspaceWindow : Form
     private readonly Action<TriggerKind> _create;
     private readonly Action _reload, _toggle;
     private readonly Action<string> _warning;
+    private readonly Action<string, ConfigurationRow, Binding> _saveBinding;
+    private bool _bindingEditorOpen;
     private readonly FlowLayoutPanel _sidebar = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8) };
     private readonly FlowLayoutPanel _content = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(26) };
     private readonly Button _enabled = new() { AutoSize = true };
@@ -28,9 +30,10 @@ public sealed class WorkspaceWindow : Form
     private string StatePath => Path.Combine(_directory, "WinOps.workspace.json");
 
     public WorkspaceWindow(string directory, Action<string> open, Action<string> run,
-        Action<TriggerKind> create, Action reload, Action toggle, Action<string> warning)
+        Action<TriggerKind> create, Action reload, Action toggle, Action<string> warning, Action<string, ConfigurationRow, Binding>? saveBinding = null)
     {
         (_directory, _open, _run, _create, _reload, _toggle, _warning) = (directory, open, run, create, reload, toggle, warning);
+        _saveBinding = saveBinding ?? ((_, _, _) => throw new InvalidOperationException("This workspace is not connected to a configuration editor."));
         _state = LoadState();
         Text = "Will’s WinOps"; Icon = AppIcons.Enabled;
         Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi;
@@ -49,13 +52,14 @@ public sealed class WorkspaceWindow : Form
         FormClosing += (_, e) => { if (!_exiting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
         _content.SizeChanged += (_, _) => ResizeContent();
         BuildSidebar(); ShowSelection();
+        DarkOwlTheme.Apply(this);
     }
 
     public void RefreshWorkspace(IEnumerable<ActionMetadata> actions, IReadOnlyList<Binding> bindings, bool enabled)
     {
         _actions = actions.OrderBy(a => a.Name, StringComparer.Ordinal).ToArray(); _bindings = bindings; _isEnabled = enabled;
         _enabled.Text = enabled ? "✓ Enabled" : "Stopped";
-        BuildSidebar(); ShowSelection();
+        if (!_bindingEditorOpen) { BuildSidebar(); ShowSelection(); }
     }
 
     public void OpenWorkspace()
@@ -110,7 +114,7 @@ public sealed class WorkspaceWindow : Form
             Height = Math.Max(34, TextRenderer.MeasureText(label, Font, new Size(220 - indent, 0), TextFormatFlags.WordBreak).Height + 12),
             Margin = new Padding(indent, 1, 0, 1), FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft,
             BackColor = selected ? SystemColors.Highlight : SystemColors.Control,
-            ForeColor = selected ? SystemColors.HighlightText : SystemColors.ControlText };
+            ForeColor = selected ? SystemColors.HighlightText : SystemColors.ControlText, Tag = selected ? "Selected" : null };
         button.FlatAppearance.BorderSize = 0; button.Click += (_, _) => click(); return button;
     }
 
@@ -154,7 +158,7 @@ public sealed class WorkspaceWindow : Form
             _sidebar.Controls.Add(Nav("Preferences", () => Select("Settings"), 14, _selection == "Settings"));
             _sidebar.Controls.Add(Nav("Help", () => _open(Path.Combine(_directory, "README.md")), 14));
         }
-        _sidebar.ResumeLayout();
+        DarkOwlTheme.Apply(_sidebar); _sidebar.ResumeLayout();
     }
 
     private string[] TemplateFiles()
@@ -192,13 +196,16 @@ public sealed class WorkspaceWindow : Form
             AddText(Path.GetFileName(_selectedName), true); AddText("Templates → C#");
             Command("Edit template", () => _open(_selectedName)); Command("New action…", ShowNewMenu);
         }
-        else if (_selection is "Configuration" or "Log")
+        else if (_selection == "Configuration") ShowConfiguration();
+        else if (_selection == "Log")
         {
             AddText(_selection, true);
             var path = Path.Combine(_directory, _selection == "Log" ? "WinOps.log" : "WinOps.config");
             Command("Open in editor", () => _open(path)); if (_selection == "Configuration") Command("Reload now", _reload);
             try { var text = File.Exists(path) ? File.ReadAllText(path) : "File does not exist yet.";
-                _content.Controls.Add(new TextBox { Multiline = true, ReadOnly = true, Text = text.Length > 32000 ? text[^32000..] : text, Height = 380, Width = 650, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 10) }); }
+                text = text.Length > 32000 ? text[^32000..] : text;
+                text = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", Environment.NewLine);
+                _content.Controls.Add(new TextBox { Multiline = true, ReadOnly = true, Text = text, Height = 380, Width = 650, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 10) }); }
             catch (Exception ex) { AddText("Could not read file: " + ex.Message); }
         }
         else if (_selection == "Settings")
@@ -217,13 +224,51 @@ public sealed class WorkspaceWindow : Form
             AddText("Actions", true); AddText("Select an action in the sidebar to run it or edit its source.");
             Command("New action…", ShowNewMenu); Command("Open configuration", () => Select("Configuration"));
         }
-        ResizeContent(); _content.ResumeLayout();
+        DarkOwlTheme.Apply(_content); ResizeContent(); _content.ResumeLayout();
+    }
+    private void ShowConfiguration()
+    {
+        AddText("Configuration", true); AddText("Double-click a row to edit its trigger, action and parameters.");
+        Command("Open in editor", () => _open(Path.Combine(_directory, "WinOps.config"))); Command("Reload now", _reload);
+        try
+        {
+            var snapshot = File.ReadAllText(Path.Combine(_directory, "WinOps.config"));
+            var grid = new DataGridView { Name = "ConfigurationTable", ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+                RowHeadersVisible = false, MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells, Width = 650, Height = 420 };
+            grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Trigger", HeaderText = "Trigger", FillWeight = 40, MinimumWidth = 160, SortMode = DataGridViewColumnSortMode.NotSortable });
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Action", HeaderText = "Action", FillWeight = 60, MinimumWidth = 230, SortMode = DataGridViewColumnSortMode.NotSortable });
+            foreach (var row in ConfigurationDocument.Rows(snapshot))
+            {
+                var index = grid.Rows.Add(row.Trigger, row.Action); grid.Rows[index].Tag = row;
+                if (row.Error != null) { grid.Rows[index].DefaultCellStyle.ForeColor = DarkOwlTheme.Error; foreach (DataGridViewCell cell in grid.Rows[index].Cells) cell.ToolTipText = row.Error; }
+            }
+            grid.CellDoubleClick += (_, e) =>
+            {
+                if (e.RowIndex < 0 || grid.Rows[e.RowIndex].Tag is not ConfigurationRow row) return;
+                _bindingEditorOpen = true;
+                try
+                {
+                    using var editor = new BindingEditorDialog(_directory, row, _actions, replacement => _saveBinding(snapshot, row, replacement));
+                    editor.ShowDialog(this);
+                }
+                finally
+                {
+                    _bindingEditorOpen = false;
+                    // Do not dispose the grid in the middle of its own double-click message handling.
+                    if (!IsDisposed && IsHandleCreated) BeginInvoke((Action)(() => { if (!IsDisposed) { BuildSidebar(); ShowSelection(); } }));
+                }
+            };
+            _content.Controls.Add(grid);
+        }
+        catch (Exception ex) { AddText("Could not read configuration: " + ex.Message); }
     }
     private void ResizeContent()
     {
         var width = Math.Max(180, _content.ClientSize.Width - _content.Padding.Horizontal - 24);
         foreach (Control control in _content.Controls)
-        { if (control is Label label) label.MaximumSize = new Size(width, 0); else if (control is TextBox) control.Width = width; }
+        { if (control is Label label) label.MaximumSize = new Size(width, 0); else if (control is TextBox or DataGridView) control.Width = width; }
     }
     private void ShowNewMenu() => Popup(_content,
         ("Hotkey", () => _create(TriggerKind.Hotkey)), ("Hotkey + mouse", () => _create(TriggerKind.HotkeyMouse)),
@@ -256,7 +301,7 @@ public sealed class WorkspaceWindow : Form
             }
             catch (Exception ex) { MessageBox.Show(dialog, ex.Message, "Could not create template", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         };
-        dialog.ShowDialog(this);
+        DarkOwlTheme.Apply(dialog); dialog.ShowDialog(this);
     }
     private void Popup(Control anchor, params (string Label, Action Click)[] commands)
     {
@@ -264,6 +309,7 @@ public sealed class WorkspaceWindow : Form
         while (_popupMenu.Items.Count > 0)
         { var item = _popupMenu.Items[0]; _popupMenu.Items.Remove(item); item.Dispose(); }
         foreach (var command in commands) _popupMenu.Items.Add(command.Label, null, (_, _) => command.Click());
+        DarkOwlTheme.Apply(_popupMenu);
         _popupMenu.Show(anchor, new Point(0, Math.Min(40, anchor.Height)));
     }
 

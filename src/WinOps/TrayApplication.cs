@@ -92,6 +92,7 @@ public sealed class TrayApplication : ApplicationContext
         menu.Items.Remove(exitItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(exitItem);
+        DarkOwlTheme.Apply(menu);
         _tray = new NotifyIcon { Text = "WinOps — starting", Icon = AppIcons.Enabled, ContextMenuStrip = menu, Visible = true };
         _tray.BalloonTipClicked += (_, _) =>
         {
@@ -192,6 +193,7 @@ public sealed class TrayApplication : ApplicationContext
         if (_actionsMenu.DropDownItems.Count == 0) _actionsMenu.DropDownItems.Add(new ToolStripMenuItem("No actions loaded") { Enabled = false });
         _actionsMenu.DropDownItems.Add(new ToolStripSeparator());
         _actionsMenu.DropDownItems.Add(_status);
+        DarkOwlTheme.Apply(_actionsMenu.DropDown);
         RefreshWorkspace();
     }
 
@@ -211,6 +213,7 @@ public sealed class TrayApplication : ApplicationContext
                 item.Click += (_, _) => Open(file); menu.DropDownItems.Add(item);
             }
             if (menu.DropDownItems.Count == 0) menu.DropDownItems.Add(new ToolStripMenuItem("No files") { Enabled = false });
+            DarkOwlTheme.Apply(menu.DropDown);
         }
     }
 
@@ -389,7 +392,11 @@ public sealed class TrayApplication : ApplicationContext
                 _workspace = new WorkspaceWindow(_directory, Open, name =>
                 {
                     _actionsMenu.DropDownItems.OfType<ToolStripMenuItem>().FirstOrDefault(item => (string?)item.Tag == name)?.PerformClick();
-                }, NewTrigger, RequestReload, ToggleEnabled, message => _log.Warning(message));
+                }, NewTrigger, RequestReload, ToggleEnabled, message => _log.Warning(message), (snapshot, row, replacement) =>
+                {
+                    ConfigurationEditor.Save(_directory, snapshot, row, replacement, _actions, future => HotkeyWindow.CheckAvailable(future, _hotkeys.OwnedKeys));
+                    RequestReload();
+                });
                 _workspace.VisibleChanged += (_, _) => WriteStatus();
             }
             RefreshWorkspace(); _workspace.OpenWorkspace(); _workspaceOpenError = null;

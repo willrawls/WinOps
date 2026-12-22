@@ -44,11 +44,25 @@ Save as `Actions/ShowWindowDetails.cs`, then run it from **Actions → Run**, or
 | `string Description { get; }` | Required; public, nonempty, no public setter | Tooltip and generated action documentation |
 | `ActionCategory Category { get; }` | Common | Window, Mouse, Keyboard, FileSystem or Common; descriptive metadata |
 | `ActionInputKind Input { get; }` | None | None, Folder, File, FolderOrFile or FolderPair; FolderPair supplies two paths in Arguments |
+| `IReadOnlyList<ActionParameter> Parameters { get; }` | Empty | Positional parameter schema for the configuration row editor; defaults preserve older actions |
 | `void Execute(ActionContext context)` | Required | Synchronous operation on the serialized worker |
 
 Do not use `async void Execute`. To keep exceptions inside the host's boundary, finish finite asynchronous work with `.GetAwaiter().GetResult()` before returning. There is one action at a time; further triggers while busy are skipped with a warning. Normal exceptions are logged and reported without disabling later actions. Messages distinguish loading/configuration from execution and identify the action. Calling context.Error also logs the named action and displays an error notification; clicking it opens the log at the end. Process termination, native corruption, stack overflow and indefinitely blocked work cannot be contained by this boundary.
 
 ## ActionContext reference
+
+An action can declare its configuration arguments without opening its own dialogs:
+
+```csharp
+public IReadOnlyList<ActionParameter> Parameters => new ActionParameter[]
+{
+    new("Source", ActionInputKind.Folder, MustExist: true),
+    new("Destination", ActionInputKind.Folder),
+    new("Label", DefaultValue: "Backup")
+};
+```
+
+Include `using System.Collections.Generic;` in the action. `ActionParameter(Name, Input = None, MustExist = false, DefaultValue = null)` describes one required string argument. Supported inputs are None (text), Folder and File. Names must be unique and nonempty; declarations and getters must be side-effect free. Values retain declaration order in `context.Arguments`. File/folder values must be absolute or expand from environment variables; `MustExist` is checked when saving an edited binding. Missing destination folders are allowed when `MustExist` is false. Unschematized actions keep their existing literal arguments. No action is executed by the editor.
 
 | Member | Use |
 | --- | --- |

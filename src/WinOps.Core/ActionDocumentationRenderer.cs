@@ -40,6 +40,8 @@ public static class ActionDocumentationRenderer
         {
             var input = action.Input switch { ActionInputKind.FolderPair => "Source and destination folders", ActionInputKind.FolderOrFile => "Folder or file", _ => action.Input.ToString() };
             text.Append($"\n## {action.Name}\n\n{action.Description}\n\nCategory: **{action.Category}**. Manual input: **{input}**.\n");
+            if (action.Parameters.Count > 0)
+                text.Append("\nConfiguration parameters (in order): " + string.Join(", ", action.Parameters.Select(p => $"`{p.Name}` ({(p.Input == ActionInputKind.None ? "text" : p.Input.ToString())})")) + ". Edit them by double-clicking the action's configuration row.\n");
             if (action.Watch is { } watch)
                 text.Append($"\nSource watch path: `{watch.Path}`. Check interval: **{(watch.Interval == TimeSpan.Zero ? "Immediate change events" : $"{(int)watch.Interval.TotalHours:00}:{watch.Interval.Minutes:00}:{watch.Interval.Seconds:00}")}** (hours:minutes:seconds). Edit `WatchPath` and `WatchInterval` in the action source to change them.\n");
         }
