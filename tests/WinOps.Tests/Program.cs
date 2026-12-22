@@ -18,6 +18,7 @@ internal static partial class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         if (args.Contains("--shortcut-host")) return ShortcutHost(args[^1]);
         if (args.Contains("--uia-host")) return AutomationHost(args[^1]);
+        if (args.Contains("--workspace-hidden-host")) return HiddenWorkspaceHost(args[^1]);
         Directory.CreateDirectory(Temp);
         try
         {
@@ -58,6 +59,7 @@ internal static partial class Program
             EditorAndShortcutChecks(args);
             ExtrasChecks(args);
             ErrorIntegrationChecks(args);
+            if (args.Contains("--ui")) Check("Hidden-launch workspace opens, reopens, restores and returns on-screen", TestHiddenWorkspaceLaunch);
             if (args.Contains("--desktop")) Check("Move real test window; preserve maximized state", TestDesktop);
         }
         finally

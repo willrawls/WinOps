@@ -37,6 +37,8 @@ public sealed class TrayApplication : ApplicationContext
     private bool _prompting;
     private string? _lastError;
     private WorkspaceWindow? _workspace;
+    private int _workspaceOpenRequests;
+    private string? _workspaceOpenError;
 
     public TrayApplication(string directory, LogFile log) : this(directory, log, null) { }
 
@@ -379,11 +381,25 @@ public sealed class TrayApplication : ApplicationContext
     // One reusable modeless window. Its Run command uses the same menu entry as tray execution.
     internal void ShowWorkspace()
     {
-        _workspace ??= new WorkspaceWindow(_directory, Open, name =>
+        _workspaceOpenRequests++;
+        try
         {
-            _actionsMenu.DropDownItems.OfType<ToolStripMenuItem>().FirstOrDefault(item => (string?)item.Tag == name)?.PerformClick();
-        }, NewTrigger, RequestReload, ToggleEnabled, message => _log.Warning(message));
-        RefreshWorkspace(); _workspace.OpenWorkspace();
+            if (_workspace == null || _workspace.IsDisposed)
+            {
+                _workspace = new WorkspaceWindow(_directory, Open, name =>
+                {
+                    _actionsMenu.DropDownItems.OfType<ToolStripMenuItem>().FirstOrDefault(item => (string?)item.Tag == name)?.PerformClick();
+                }, NewTrigger, RequestReload, ToggleEnabled, message => _log.Warning(message));
+                _workspace.VisibleChanged += (_, _) => WriteStatus();
+            }
+            RefreshWorkspace(); _workspace.OpenWorkspace(); _workspaceOpenError = null;
+        }
+        catch (Exception ex)
+        {
+            _workspaceOpenError = ErrorText.Message(ex); _log.Error("Cannot open Will’s WinOps workspace.", ex);
+            NotifyError(ErrorText.Notification("Cannot open Will’s WinOps", ex));
+        }
+        WriteStatus();
     }
     private void RefreshWorkspace() => _workspace?.RefreshWorkspace(_actions.Values.Select(a => a.Metadata), _bindings, _execution.Enabled);
     // Publish a compact machine-local health snapshot; this file is excluded from source-trigger loops.
@@ -393,7 +409,8 @@ public sealed class TrayApplication : ApplicationContext
         {
             var path = Path.Combine(_directory, "WinOps.status.json");
             File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { Enabled = _execution.Enabled, ReloadCount = _reloadCount, BindingCount = _bindings.Count(binding => binding.HasTrigger), UnboundActionCount = _bindings.Where(binding => !binding.HasTrigger).Select(binding => binding.ActionName).Distinct(StringComparer.Ordinal).Count(), LastError = _lastError, ProcessId = Environment.ProcessId,
-                StartupScanCompleted = AutomationShortcuts.Completed, StartupScanStatus = AutomationShortcuts.Status, StartupScanEntryCount = AutomationShortcuts.EntryCount }), new System.Text.UTF8Encoding(false));
+                StartupScanCompleted = AutomationShortcuts.Completed, StartupScanStatus = AutomationShortcuts.Status, StartupScanEntryCount = AutomationShortcuts.EntryCount,
+                WorkspaceOpenRequests = _workspaceOpenRequests, WorkspaceVisible = _workspace?.NativeVisible == true, WorkspaceOpenError = _workspaceOpenError }), new System.Text.UTF8Encoding(false));
             File.Move(path + ".tmp", path, true);
         }
         catch (Exception ex) { _log.Warning($"Could not update runtime status: {ex.Message}"); }

@@ -305,9 +305,11 @@ internal static partial class Program
             click.Invoke(icon, [new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0)]);
             PumpUntil(() => Application.OpenForms.OfType<WorkspaceWindow>().Any(form => form.Visible));
             var workspace = Application.OpenForms.OfType<WorkspaceWindow>().Single();
+            Equal(workspace.NativeVisible, true);
             workspace.Close(); Application.DoEvents(); Equal(workspace.Visible, false); Equal(workspace.IsDisposed, false);
             menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == "Will’s WinOps").PerformClick();
             Equal(workspace.Visible, true); Equal(Application.OpenForms.OfType<WorkspaceWindow>().Count(), 1);
+            Equal(workspace.NativeVisible, true);
             PostMessage(window.Handle, 0x10, 0, 0);
             PumpUntil(() => File.ReadAllText(log.Path).Contains("[SHUTDOWN]"));
             closed = true;

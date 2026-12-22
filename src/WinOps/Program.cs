@@ -8,13 +8,14 @@ internal static class Program
     private static int Main(string[] args)
     {
         var directory = AppContext.BaseDirectory;
+        var showWorkspace = args is ["--show"];
         var log = new LogFile(directory);
         try
         {
             log.VerifyWritable();
             ApplicationConfiguration.Initialize();
             // CLI validation loads contracts/configuration but does not start the desktop-wide startup scan.
-            if (args.Length != 0)
+            if (args.Length != 0 && !showWorkspace)
             {
                 if (args.Length != 1) throw new ArgumentException("Use one of: --validate, --check-hotkeys, --install-startup, --uninstall-startup.");
                 switch (args[0])
@@ -58,6 +59,7 @@ internal static class Program
             TaskScheduler.UnobservedTaskException += (_, e) => { log.Error("Unobserved background error.", e.Exception); e.SetObserved(); };
             log.Startup("WinOps starting.");
             using var app = new TrayApplication(directory, log);
+            if (showWorkspace) app.ShowWorkspace();
             // The message loop services native hotkeys, tray controls, clipboard marshaling and source reloads.
             Application.Run(app);
             mutex.ReleaseMutex();

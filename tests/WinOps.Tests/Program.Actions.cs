@@ -123,6 +123,7 @@ internal static partial class Program
         {
             window.RefreshWorkspace([new("Existing", "Example action", ActionCategory.Common, ActionInputKind.None)], [], true);
             window.Show(); Application.DoEvents();
+            window.OpenWorkspace(); Equal(window.NativeVisible, true);
             ((Button)window.Controls.Find("SidebarActions", true).Single()).PerformClick();
             var saved = JsonSerializer.Deserialize<SidebarState>(File.ReadAllText(Path.Combine(root, "WinOps.workspace.json")))!;
             Equal(saved.ActionsExpanded, false); Equal(saved.TemplatesExpanded, true);
@@ -133,6 +134,7 @@ internal static partial class Program
         }
         using var restored = new WorkspaceWindow(root, _ => { }, _ => { }, _ => { }, () => { }, () => { }, _ => { });
         restored.Show(); Application.DoEvents();
+        restored.OpenWorkspace(); Equal(restored.NativeVisible, true);
         Contains(((Button)restored.Controls.Find("SidebarTemplates", true).Single()).Text, "▾");
         Contains(((Button)restored.Controls.Find("SidebarActions", true).Single()).Text, "▸");
         Contains(((Button)restored.Controls.Find("SidebarC#", true).Single()).Text, "▸");

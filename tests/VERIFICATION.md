@@ -18,6 +18,8 @@ Recursive-copy tests use an in-memory `ICopyFileSystem`, exercising relative tra
 
 Sidebar preference defaults, JSON restoration, normalization and expansion transitions are pure Core tests. Actual workspace persistence, Help routing through an injected opener, tray-click behavior, close-to-tray and screenshots are checked only by the Windows CI runner.
 
+The Windows runner also launches a dedicated workspace helper with hidden STARTUPINFO. It checks native visibility rather than only WinForms `Visible`, including recovery from a native hide, a minimized window and off-screen bounds. The helper is CI-only and is never launched by local verification.
+
 Multi-key shortcut parsing, prefix conflicts, one/two/three-key matching, repeated keys, ignored repeat events, shared-prefix branching, exact modifier matching, timeout/reset and configured argument delivery run in the pure suite. Windows CI verifies first-chord/shared-prefix registrations, temporary continuation release, conflict rollback, late registration failures, native no-repeat behavior and end-to-end sequence dispatch into the copy action. These native tests are never run on the protected local desktop.
 
 Unbound declarations, action/line diagnostic formatting, exception unwrapping and error-notification routing have local pure tests too. Tray notification-click wiring and native Ctrl+End delivery to a dedicated editor control run only in Windows CI.

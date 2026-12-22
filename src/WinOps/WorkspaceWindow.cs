@@ -2,6 +2,7 @@
 // handling remain identical whether the user runs an action from this window or the tray menu.
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
 
 namespace WinOps;
 
@@ -56,9 +57,25 @@ public sealed class WorkspaceWindow : Form
 
     public void OpenWorkspace()
     {
-        if (!Visible) Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-        Activate();
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        // A hidden launcher can override the first native ShowWindow call even after WinForms
+        // records Visible=true. Always issue an explicit native show on this user-initiated path.
+        ShowWindow(Handle, 5); // SW_SHOW preserves a maximized window.
+        if (!IsWindowVisible(Handle)) ShowWindow(Handle, 5); // Consume any first-call STARTUPINFO override.
+        if (!IsWindowVisible(Handle)) throw new InvalidOperationException("Windows did not make the WinOps workspace visible.");
+        if (!Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(Bounds)))
+        {
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            MinimumSize = new Size(Math.Min(MinimumSize.Width, area.Width), Math.Min(MinimumSize.Height, area.Height));
+            Bounds = WindowGeometry.FitInWorkArea(Bounds, area);
+        }
+        BringToFront(); Activate();
     }
+
+    public bool NativeVisible => IsHandleCreated && IsWindowVisible(Handle);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(nint window, int command);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
 
     public void Shutdown() { _exiting = true; Close(); }
 
