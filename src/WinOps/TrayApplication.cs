@@ -149,7 +149,7 @@ public sealed class TrayApplication : ApplicationContext
             {
                 TriggerKind = binding.Kind, FolderPath = binding.Kind == TriggerKind.WatchFolder ? binding.Path : null,
                 FilePath = binding.Kind == TriggerKind.WatchFile ? binding.Path : null,
-                ChangedPath = trigger.ChangedPath, ChangeType = trigger.ChangeType
+                ChangedPath = trigger.ChangedPath, ChangeType = trigger.ChangeType, Arguments = binding.Arguments
             };
             RunAction(binding.ActionName, action, context, epoch, forcePrompt: false);
         });
@@ -177,7 +177,10 @@ public sealed class TrayApplication : ApplicationContext
             {
                 var epoch = _execution.Epoch;
                 if (!_execution.Allows(epoch) || !_actions.TryGetValue(name, out var current)) return;
-                RunAction(name, current, new ActionContext(_foreground.Capture(), message => System.Diagnostics.Trace.WriteLine(message)) { IsManual = true }, epoch, forcePrompt: true);
+                var calls = _bindings.Where(b => b.ActionName == name && b.Arguments.Count > 0).ToArray();
+                if (calls.Select(b => new ActionCall(name, b.Arguments).Text).Distinct(StringComparer.Ordinal).Count() > 1)
+                { NotifyError($"Action '{name}' has multiple argument sets. Use its configured trigger to choose one."); return; }
+                RunAction(name, current, new ActionContext(_foreground.Capture(), message => System.Diagnostics.Trace.WriteLine(message)) { IsManual = true, Arguments = calls.FirstOrDefault()?.Arguments ?? [] }, epoch, forcePrompt: true);
             };
             _actionsMenu.DropDownItems.Add(item);
         }
@@ -218,9 +221,22 @@ public sealed class TrayApplication : ApplicationContext
             try
             {
                 var initial = _bindings.FirstOrDefault(b => b.ActionName == name && b.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)?.Path;
-                using var input = new ActionInputDialog(_directory, action.Metadata, initial, ex => _log.Error("Could not remember action input directory.", ex));
-                if (input.ShowDialog() != DialogResult.OK || input.Result == null) return;
-                context = ActionInputs.Apply(context, input.Result);
+                if (action.Metadata.Input == ActionInputKind.FolderPair)
+                {
+                    // Reuse the standard wide, history-enabled folder prompt for both inputs.
+                    var metadata = action.Metadata with { Input = ActionInputKind.Folder };
+                    using var source = new ActionInputDialog(_directory, metadata with { Name = name + " — Source" }, context.Arguments.FirstOrDefault(), ex => _log.Error("Could not remember source folder.", ex));
+                    if (source.ShowDialog() != DialogResult.OK || source.Result?.FolderPath == null) return;
+                    using var destination = new ActionInputDialog(_directory, metadata with { Name = name + " — Destination" }, context.Arguments.Skip(1).FirstOrDefault(), ex => _log.Error("Could not remember destination folder.", ex), allowMissingFolder: true);
+                    if (destination.ShowDialog() != DialogResult.OK || destination.Result?.FolderPath == null) return;
+                    context = context with { Arguments = [source.Result.FolderPath, destination.Result.FolderPath] };
+                }
+                else
+                {
+                    using var input = new ActionInputDialog(_directory, action.Metadata, initial, ex => _log.Error("Could not remember action input directory.", ex));
+                    if (input.ShowDialog() != DialogResult.OK || input.Result == null) return;
+                    context = ActionInputs.Apply(context, input.Result);
+                }
             }
             finally { _prompting = false; }
         }

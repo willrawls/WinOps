@@ -16,6 +16,7 @@ Folder actions receive `context.FolderPath`; file actions receive `context.FileP
 
 | Action | Hotkey | Hotkey + mouse | Folder to watch | File to watch | Source |
 | --- | --- | --- | --- | --- | --- |
+| `CopyNewFilesToRight` | Unbound | — | — | — | [Actions/CopyNewFilesToRight.cs](Actions/CopyNewFilesToRight.cs) |
 | `CopyTimestamp` | Unbound | — | — | — | [Actions/CopyTimestamp.cs](Actions/CopyTimestamp.cs) |
 | `CopyWindowSummary` | `Ctrl+Shift+Alt+I` | — | — | — | [Actions/CopyWindowSummary.cs](Actions/CopyWindowSummary.cs) |
 | `FileFingerprint` | `Ctrl+Shift+Alt+H` | — | — | `%USERPROFILE%\Documents\WinOps\Notes.txt` | [Actions/FileFingerprint.cs](Actions/FileFingerprint.cs) |
@@ -25,6 +26,12 @@ Folder actions receive `context.FolderPath`; file actions receive `context.FileP
 | `PlayMouseClicks` | `Ctrl+Shift+Alt+J` | — | — | — | [Actions/PlayMouseClicks.cs](Actions/PlayMouseClicks.cs) |
 | `RecordMouseClicks` | `Ctrl+Shift+Alt+Q` | — | — | — | [Actions/RecordMouseClicks.cs](Actions/RecordMouseClicks.cs) |
 | `ToggleAlwaysOnTop` | `Ctrl+Shift+Alt+T` | — | — | — | [Actions/ToggleAlwaysOnTop.cs](Actions/ToggleAlwaysOnTop.cs) |
+
+## CopyNewFilesToRight
+
+Recursively copy missing files from Source to Destination, preserving relative folders. Replace an existing destination file only when it is smaller than its source. Equal-sized/larger files are unchanged. Creates missing directories; never deletes files. Manual runs prompt for Source and Destination; configured triggers accept two folder arguments.
+
+Category: **FileSystem**. Manual input: **Source and destination folders**. See [copy rules and argument syntax](README.md#copy-new-files-to-the-right).
 
 ## CopyTimestamp
 

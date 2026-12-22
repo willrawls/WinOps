@@ -41,7 +41,7 @@ Save as `Actions/ShowWindowDetails.cs`, then run it from **Actions → Run**, or
 | --- | --- | --- |
 | `string Description { get; }` | Required; public, nonempty, no public setter | Tooltip and generated action documentation |
 | `ActionCategory Category { get; }` | Common | Window, Mouse, Keyboard, FileSystem or Common; descriptive metadata |
-| `ActionInputKind Input { get; }` | None | None, Folder, File or FolderOrFile; the host supplies/asks for paths |
+| `ActionInputKind Input { get; }` | None | None, Folder, File, FolderOrFile or FolderPair; FolderPair supplies two paths in Arguments |
 | `void Execute(ActionContext context)` | Required | Synchronous operation on the serialized worker |
 
 Do not use `async void Execute`. To keep exceptions inside the host's boundary, finish finite asynchronous work with `.GetAwaiter().GetResult()` before returning. There is one action at a time; further triggers while busy are skipped with a warning. Normal exceptions are logged and reported without disabling later actions. Messages distinguish loading/configuration from execution and identify the action. Calling context.Error also logs the named action and displays an error notification; clicking it opens the log at the end. Process termination, native corruption, stack overflow and indefinitely blocked work cannot be contained by this boundary.
@@ -55,6 +55,7 @@ Do not use `async void Execute`. To keep exceptions inside the host's boundary, 
 | `bool IsManual` | True for tray runs; check this first because manual TriggerKind defaults to Hotkey |
 | `string DataDirectory` | Default `%USERPROFILE%\Documents\WinOps` root for action data |
 | `string? FolderPath` / `FilePath` | Absolute configured or prompted input; can disappear before Execute |
+| `IReadOnlyList<string> Arguments` | Literal strings from `ActionName(arg1,arg2)` in configuration. `ActionInputKind.FolderPair` prompts for Source/Destination on manual runs and supplies them here. |
 | `string? ChangedPath` | Last coalesced filesystem/polling event path; may be a child of the watched folder |
 | `WatcherChangeTypes? ChangeType` | Created/Changed/Deleted/Renamed; normally null for manual/input runs |
 | `Log(string)` | Diagnostic trace only; routine output does not enter WinOps.log |

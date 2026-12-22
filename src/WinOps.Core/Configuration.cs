@@ -73,11 +73,12 @@ public sealed record Binding(Hotkey Hotkey, string Text, string ActionName)
     public int SourceLine { get; init; }
     public MouseGesture? Mouse { get; init; }
     public string? Path { get; init; }
+    public IReadOnlyList<string> Arguments { get; init; } = [];
     public string ConfigLine => (Kind switch
     {
         TriggerKind.HotkeyMouse => "HotkeyMouse:", TriggerKind.WatchFolder => "WatchFolder:",
         TriggerKind.WatchFile => "WatchFile:", _ => ""
-    }) + Text + "=" + ActionName;
+    }) + Text + "=" + new ActionCall(ActionName, Arguments).Text;
 }
 
 public static class Configuration
@@ -95,20 +96,22 @@ public static class Configuration
             string? actionName = null;
             try
             {
-                var equals = line.LastIndexOf('=');
+                // The last separator before the action call preserves '=' as a key or in a watch path.
+                var equals = ActionCall.Separator(line);
                 if (equals < 0 || equals == line.Length - 1)
                     throw new FormatException("Expected Hotkey=ActionName or =ActionName for an unbound action.");
                 var keyText = line[..equals].Trim();
-                var action = actionName = line[(equals + 1)..].Trim();
-                if (!Regex.IsMatch(action, @"^[A-Za-z_][A-Za-z0-9_]*$"))
-                    throw new FormatException($"Invalid action name '{action}'. Use a C# class/file name without .cs.");
+                var callText = line[(equals + 1)..].Trim();
+                actionName = callText.Split('(')[0].Trim();
+                var call = ActionCall.Parse(callText);
+                var action = actionName = call.Name;
                 Binding binding;
                 string identity;
                 if (keyText.Length == 0)
                 {
                     // An explicit manual-only declaration is validated like any other action reference.
                     // It has no key identity, so separate/repeated unbound entries never reserve key zero.
-                    bindings.Add(new Binding(default, "", action) { Kind = TriggerKind.Unbound, SourceLine = i + 1 });
+                    bindings.Add(new Binding(default, "", action) { Kind = TriggerKind.Unbound, SourceLine = i + 1, Arguments = call.Arguments });
                     continue;
                 }
                 if (keyText.StartsWith("HotkeyMouse:", StringComparison.OrdinalIgnoreCase))
@@ -137,7 +140,7 @@ public static class Configuration
                 if (seen.TryGetValue(identity, out var previous) && (validateWatchDuplicates || binding.Kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse))
                     throw new FormatException($"Duplicate hotkey or watch trigger '{keyText}', already used by action '{previous}'.");
                 seen.TryAdd(identity, action);
-                bindings.Add(binding with { SourceLine = i + 1 });
+                bindings.Add(binding with { SourceLine = i + 1, Arguments = call.Arguments });
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException or NotSupportedException)
             { errors.Add(ErrorText.ConfigLine(i + 1, actionName, ex.Message)); }

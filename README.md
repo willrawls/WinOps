@@ -113,6 +113,22 @@ A positive interval checks for changes periodically and runs only when a change 
 
 **Actions → Edit** lists active action source files, including files needing a compilation fix. **Actions → Templates** lists templates. Both open code using the editor preference. Template edits affect future copies; action edits affect the running action after a successful reload. Open Action Documentation has been removed; `Actions.md` is still generated and can be opened directly.
 
+## Copy new files to the right
+
+`CopyNewFilesToRight` recursively copies Source into Destination, keeping each file's relative path. It creates missing folders (including empty folders), copies missing files, and replaces an existing destination file only if it has fewer bytes than the source. Equal-sized or larger destination files remain untouched, even when timestamps or contents differ. Destination-only files are never deleted.
+
+For example, this manual-only binding supplies two literal folder arguments:
+
+```ini
+=CopyNewFilesToRight("C:\Source","D:\Destination")
+```
+
+A regular hotkey may precede `=`. Multi-key sequences are still part of the application rework preview. Manual runs prompt for Source and Destination with browsing and recent-folder history; the destination may be a new directory. Configured triggers use their supplied arguments without prompting. If an action has multiple distinct configured argument sets, use the corresponding trigger rather than the ambiguous Run entry.
+
+Arguments are strings, never C# expressions. Quote paths containing commas or parentheses; double a quote inside a quoted value. Backslashes stay literal. The host exposes these values as `context.Arguments`. `FolderPair` metadata requests the standard pair of folder prompts.
+
+Source and destination must be absolute, nonoverlapping folders. Symbolic links and junctions are rejected, including links in root ancestors. IO/access failures stop that run and are reported with the action name; files already copied remain. Replacements are staged beside the destination before moving into place, so a failed transfer does not truncate the old file. Do not modify the folder trees concurrently during a copy.
+
 ## Templates and action context
 
 ### Programmer API reference

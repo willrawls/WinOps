@@ -16,6 +16,26 @@ internal static partial class Program
     }
     private static void ActionChecks(string[] args)
     {
+        Check("Recursive copy action copies relative folders and replaces smaller files on disk", () =>
+        {
+            var root = Path.Combine(Temp, "recursive-copy");
+            var source = Path.Combine(root, "source"); var destination = Path.Combine(root, "destination");
+            Directory.CreateDirectory(Path.Combine(source, "child")); Directory.CreateDirectory(Path.Combine(source, "empty"));
+            Directory.CreateDirectory(destination);
+            File.WriteAllText(Path.Combine(source, "child", "new.txt"), "new");
+            File.WriteAllText(Path.Combine(source, "small.txt"), "replacement"); File.WriteAllText(Path.Combine(destination, "small.txt"), "x");
+            File.WriteAllText(Path.Combine(source, "equal.txt"), "abc"); File.WriteAllText(Path.Combine(destination, "equal.txt"), "xyz");
+            File.WriteAllText(Path.Combine(source, "larger.txt"), "x"); File.WriteAllText(Path.Combine(destination, "larger.txt"), "keep this");
+            using var action = LoadAction("CopyNewFilesToRight");
+            action.Execute(new ActionContext(0, _ => { }) { Arguments = [source, destination] });
+            Equal(File.ReadAllText(Path.Combine(destination, "child", "new.txt")), "new");
+            Equal(File.ReadAllText(Path.Combine(destination, "small.txt")), "replacement");
+            Equal(File.ReadAllText(Path.Combine(destination, "equal.txt")), "xyz");
+            Equal(File.ReadAllText(Path.Combine(destination, "larger.txt")), "keep this");
+            Equal(Directory.Exists(Path.Combine(destination, "empty")), true);
+            Equal(Directory.GetFiles(destination, "*.tmp", SearchOption.AllDirectories).Length, 0);
+            Throws(() => action.Execute(new ActionContext(0, _ => { })), "requires Source and Destination");
+        });
         Check("Description is required, nonempty, read-only, and documented", () =>
         {
             Throws(() => new ActionCompiler().Compile("Missing.cs", "using WinOps; public class Missing : IWinOpsAction { public void Execute(ActionContext c) {} }"), "Description");
@@ -43,6 +63,8 @@ internal static partial class Program
         {
             var context = new ActionContext(0, _ => { });
             Equal(ActionInputs.IsSatisfied(ActionInputKind.None, context), true);
+            Equal(ActionInputs.IsSatisfied(ActionInputKind.FolderPair, context), false);
+            Equal(ActionInputs.IsSatisfied(ActionInputKind.FolderPair, context with { Arguments = ["source", "destination"] }), true);
             Equal(ActionInputs.IsSatisfied(ActionInputKind.File, context), false);
             var folder = ActionInputs.Apply(context, new ActionPathInput(FolderPath: Temp));
             Equal(ActionInputs.IsSatisfied(ActionInputKind.Folder, folder), true);
@@ -118,6 +140,13 @@ internal static partial class Program
         using var cancelled = new ActionInputDialog(root, new("Example", "Test", ActionCategory.FileSystem, ActionInputKind.File));
         cancelled.Show(); Application.DoEvents(); cancelled.DialogResult = DialogResult.Cancel; cancelled.Close();
         Equal(cancelled.Result, null);
+        var missing = Path.Combine(root, "new-destination", "nested");
+        using var destination = new ActionInputDialog(root, new("Destination", "Test", ActionCategory.FileSystem, ActionInputKind.Folder), missing, allowMissingFolder: true);
+        destination.Show(); Application.DoEvents();
+        ((Button)destination.Controls.Find("RunAction", true).Single()).PerformClick();
+        Equal(destination.Result!.FolderPath, missing);
+        Equal(Directory.Exists(missing), false); // Acceptance remembers the path without copying/creating it.
+        Equal(new DialogPreferences(root).RecentPaths(true)[0], missing);
     }
 
     private static void TestManualActionMenu()

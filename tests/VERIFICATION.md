@@ -14,6 +14,8 @@ dotnet run --project tests/WinOps.UnitTests/WinOps.UnitTests.csproj -c Release
 
 Sequence validation/JSON/timing/coordinate transforms and effect-injected playback ordering/cancellation also run in Core. The unit project explicitly rejects a reference to the native WinOps.Extras assembly. It never records or replays desktop clicks.
 
+Recursive-copy tests use an in-memory `ICopyFileSystem`, exercising relative traversal, size comparisons, directory creation, repeat runs, overlapping-root rejection and link/collision failures without disk writes. Action-call parsing/quoting and configuration round trips run locally too. Actual filesystem copying, the compiled action and folder prompts remain Windows CI integration checks.
+
 Unbound declarations, action/line diagnostic formatting, exception unwrapping and error-notification routing have local pure tests too. Tray notification-click wiring and native Ctrl+End delivery to a dedicated editor control run only in Windows CI.
 
 These are behavioral assertions against the same implementation used by the app, not syntax or health checks. The suite covers parser validation and round trips, exact mouse matching, binding conflicts, common-shortcut risk data, advertised-shortcut text, immutable recent-path ordering/removal/capacity, documentation content, editor lookup precedence, execution epochs, and monitor rectangle math.

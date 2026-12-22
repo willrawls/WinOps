@@ -13,6 +13,7 @@ public static class ActionInputs
         ActionInputKind.Folder => !string.IsNullOrEmpty(context.FolderPath),
         ActionInputKind.File => !string.IsNullOrEmpty(context.FilePath),
         ActionInputKind.FolderOrFile => !string.IsNullOrEmpty(context.FolderPath) || !string.IsNullOrEmpty(context.FilePath),
+        ActionInputKind.FolderPair => context.Arguments.Count == 2,
         _ => false
     };
 
@@ -29,10 +30,12 @@ public sealed class ActionInputDialog : Form
     private readonly Label _fullPath = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 10, 0, 10) };
     private readonly ToolTip _tooltips = new();
     private readonly Action<Exception>? _reportError;
+    private readonly bool _allowMissingFolder;
     public ActionPathInput? Result { get; private set; }
 
-    public ActionInputDialog(string directory, ActionMetadata metadata, string? initialPath = null, Action<Exception>? reportError = null)
+    public ActionInputDialog(string directory, ActionMetadata metadata, string? initialPath = null, Action<Exception>? reportError = null, bool allowMissingFolder = false)
     {
+        _allowMissingFolder = allowMissingFolder;
         if (metadata.Input == ActionInputKind.None) throw new ArgumentException("This action does not require a path.");
         _preferences = new DialogPreferences(directory, reportError); _reportError = reportError;
         _path = new PathHistoryComboBox(_preferences, () => _kind.Text == "Folder", reportError) { Name = "InputPath", Dock = DockStyle.Fill };
@@ -100,9 +103,15 @@ public sealed class ActionInputDialog : Form
             if (!Path.IsPathFullyQualified(text)) throw new FormatException("Enter a full path, or use Browse.");
             var path = Path.GetFullPath(text);
             var folder = _kind.Text == "Folder";
-            if (folder ? !Directory.Exists(path) : !File.Exists(path)) throw new IOException("The selected " + (folder ? "folder" : "file") + " does not exist.");
+            if (folder ? (!_allowMissingFolder && !Directory.Exists(path)) : !File.Exists(path)) throw new IOException("The selected " + (folder ? "folder" : "file") + " does not exist.");
+            if (folder && File.Exists(path)) throw new IOException("The selected path is a file, not a folder.");
             Result = folder ? new(FolderPath: path) : new(FilePath: path);
-            try { _preferences.RememberDirectory(folder ? path : Path.GetDirectoryName(path)!); _preferences.RememberPath(path, folder); }
+            try
+            {
+                var browseDirectory = folder ? path : Path.GetDirectoryName(path)!;
+                while (!Directory.Exists(browseDirectory) && Path.GetDirectoryName(browseDirectory) is { } parent) browseDirectory = parent;
+                _preferences.RememberDirectory(browseDirectory); _preferences.RememberPath(path, folder);
+            }
             catch (Exception ex) { _reportError?.Invoke(ex); }
             DialogResult = DialogResult.OK; Close();
         }

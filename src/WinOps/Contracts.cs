@@ -39,6 +39,8 @@ public sealed record ActionContext(nint ForegroundWindow, Action<string> Log)
     // Paths come from declared-input dialogs or watches, and can disappear between dispatch and execution.
     public string? FolderPath { get; init; }
     public string? FilePath { get; init; }
+    /// <summary>Literal string arguments from ActionName(arg1,arg2) in configuration.</summary>
+    public IReadOnlyList<string> Arguments { get; init; } = [];
     // Watch burst/polling information; ChangedPath may identify a child rather than the configured watch root.
     public string? ChangedPath { get; init; }
     public WatcherChangeTypes? ChangeType { get; init; }

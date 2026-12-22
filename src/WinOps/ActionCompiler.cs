@@ -149,7 +149,8 @@ public sealed class PreparedReload : IDisposable
                 else if (binding.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile)
                 {
                     var input = result.Actions[binding.ActionName].Metadata.Input;
-                    if ((binding.Kind == TriggerKind.WatchFolder && input == ActionInputKind.File) ||
+                    if ((binding.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile && input == ActionInputKind.FolderPair) ||
+                        (binding.Kind == TriggerKind.WatchFolder && input == ActionInputKind.File) ||
                         (binding.Kind == TriggerKind.WatchFile && input == ActionInputKind.Folder))
                         errors.Add(ErrorText.ConfigLine(binding.SourceLine, binding.ActionName, $"Action '{binding.ActionName}' requires {input} input, which does not match '{binding.Kind}'."));
                 }

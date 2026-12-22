@@ -51,7 +51,8 @@ public static class NewTriggerService
             foreach (var item in bindings)
             {
                 var metadata = item.ActionName == newActionName ? newMetadata! : current.Actions[item.ActionName].Metadata;
-                if ((item.Kind == TriggerKind.WatchFolder && metadata.Input == ActionInputKind.File) ||
+                if ((item.Kind is TriggerKind.WatchFolder or TriggerKind.WatchFile && metadata.Input == ActionInputKind.FolderPair) ||
+                    (item.Kind == TriggerKind.WatchFolder && metadata.Input == ActionInputKind.File) ||
                     (item.Kind == TriggerKind.WatchFile && metadata.Input == ActionInputKind.Folder))
                     throw new FormatException($"Action '{item.ActionName}' requires {metadata.Input} input, which does not match {item.Kind}.");
             }

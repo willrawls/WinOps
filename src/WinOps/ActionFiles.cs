@@ -36,8 +36,13 @@ public static class ActionFiles
         {
             var line = lines[i].Trim();
             if (line.StartsWith('#') || line.StartsWith(';')) continue;
-            var equals = line.LastIndexOf('=');
-            if (equals >= 0 && disabled.Contains(line[(equals + 1)..].Trim())) lines[i] = "";
+            // Match archived names even if their call arguments are malformed; archived lines are ignored.
+            var equals = ActionCall.Separator(line);
+            if (equals >= 0)
+            {
+                var name = line[(equals + 1)..].Split('(')[0].Trim();
+                if (disabled.Contains(name)) lines[i] = "";
+            }
         }
         // Blank inactive lines rather than removing them, preserving error line numbers.
         return Configuration.Parse(string.Join('\n', lines), validateWatchDuplicates: false);
