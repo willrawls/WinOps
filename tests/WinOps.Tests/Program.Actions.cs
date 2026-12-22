@@ -124,6 +124,16 @@ internal static partial class Program
             window.RefreshWorkspace([new("Existing", "Example action", ActionCategory.Common, ActionInputKind.None)], [], true);
             window.Show(); Application.DoEvents();
             window.OpenWorkspace(); Equal(window.NativeVisible, true);
+            var options = (Button)window.Controls.Find("OptionsActions", true).Single();
+            options.PerformClick(); Application.DoEvents();
+            var popup = (ContextMenuStrip)typeof(WorkspaceWindow).GetField("_popupMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            Equal(popup.Visible, true);
+            // Dismiss through the message filter, which accesses the menu again after Closed.
+            PostMessage(window.Handle, 0x201, 1, (nint)((400 << 16) | 700));
+            PostMessage(window.Handle, 0x202, 0, (nint)((400 << 16) | 700)); Application.DoEvents();
+            Equal(popup.Visible, false); Equal(popup.IsDisposed, false);
+            options.PerformClick(); Application.DoEvents(); Equal(popup.Visible, true);
+            popup.Close(); Application.DoEvents(); Equal(popup.IsDisposed, false);
             ((Button)window.Controls.Find("SidebarActions", true).Single()).PerformClick();
             var saved = JsonSerializer.Deserialize<SidebarState>(File.ReadAllText(Path.Combine(root, "WinOps.workspace.json")))!;
             Equal(saved.ActionsExpanded, false); Equal(saved.TemplatesExpanded, true);

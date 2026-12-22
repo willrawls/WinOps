@@ -16,6 +16,9 @@ public sealed class WorkspaceWindow : Form
     private readonly FlowLayoutPanel _sidebar = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8) };
     private readonly FlowLayoutPanel _content = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(26) };
     private readonly Button _enabled = new() { AutoSize = true };
+    // Keep one popup alive for the workspace lifetime. WinForms' modal menu filter still uses
+    // the menu after Closed fires, so disposing inside that event can terminate its message loop.
+    private readonly ContextMenuStrip _popupMenu = new();
     private SidebarState _state;
     private IReadOnlyList<ActionMetadata> _actions = [];
     private IReadOnlyList<Binding> _bindings = [];
@@ -118,7 +121,7 @@ public sealed class WorkspaceWindow : Form
         title.Name = "Sidebar" + name; title.Font = new Font(Font, FontStyle.Bold); row.Controls.Add(title);
         if (more != null)
         {
-            var options = new Button { Text = "…", AccessibleName = name + " options", Width = 32, Height = 34 };
+            var options = new Button { Text = "…", Name = "Options" + name, AccessibleName = name + " options", Width = 32, Height = 34 };
             options.Click += (_, _) => more(options); row.Controls.Add(options);
         }
         if (add != null)
@@ -255,10 +258,18 @@ public sealed class WorkspaceWindow : Form
         };
         dialog.ShowDialog(this);
     }
-    private static void Popup(Control anchor, params (string Label, Action Click)[] commands)
+    private void Popup(Control anchor, params (string Label, Action Click)[] commands)
     {
-        var menu = new ContextMenuStrip();
-        foreach (var command in commands) menu.Items.Add(command.Label, null, (_, _) => command.Click());
-        menu.Closed += (_, _) => menu.Dispose(); menu.Show(anchor, new Point(0, Math.Min(40, anchor.Height)));
+        _popupMenu.Close();
+        while (_popupMenu.Items.Count > 0)
+        { var item = _popupMenu.Items[0]; _popupMenu.Items.Remove(item); item.Dispose(); }
+        foreach (var command in commands) _popupMenu.Items.Add(command.Label, null, (_, _) => command.Click());
+        _popupMenu.Show(anchor, new Point(0, Math.Min(40, anchor.Height)));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _popupMenu.Dispose();
+        base.Dispose(disposing);
     }
 }
