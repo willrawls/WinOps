@@ -47,6 +47,7 @@ internal static partial class Program
             Check("Action execution and exceptions are contained", () => TestRunner().GetAwaiter().GetResult());
             Check("Transactional reload preserves old actions on errors", TestReload);
             Check("Actual global hotkey conflict and rollback", TestRegistration);
+            SequenceIntegrationChecks(args);
             AutomationChecks();
             KeyboardChecks(args);
             HistoryChecks(args);

@@ -87,10 +87,33 @@ internal static partial class Program
         if (args.Contains("--ui"))
         {
             Check("Workspace restores sidebar expansion and Help opens documentation", TestWorkspace);
+            Check("Configured sequence copies files only after its final chord", TestConfiguredCopySequence);
             Check("Manual input dialog accepts folder/file paths and remembers the folder", TestInputDialogs);
             Check("Actions submenu prompts for input and executes with that full path", TestManualActionMenu);
         }
         if (args.Contains("--desktop")) Check("New window/mouse/common actions operate on a dedicated window", TestWindowActions);
+    }
+
+    private static void TestConfiguredCopySequence()
+    {
+        var root = Fixture("configured-copy-sequence"); var source = Path.Combine(root, "source"); var destination = Path.Combine(root, "destination");
+        Directory.CreateDirectory(Path.Combine(source, "child"));
+        File.WriteAllText(Path.Combine(source, "child", "new.txt"), "copied after final chord");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "Actions", "CopyNewFilesToRight.cs"), Path.Combine(root, "Actions", "CopyNewFilesToRight.cs"));
+        var binding = Configuration.Parse("Ctrl+Shift+Alt+F19+F20=CopyNewFilesToRight").Single() with { Arguments = [source, destination] };
+        File.WriteAllText(Path.Combine(root, "WinOps.config"), binding.ConfigLine);
+        using var app = new TrayApplication(root, new LogFile(root));
+        try
+        {
+            var statusPath = Path.Combine(root, "WinOps.status.json");
+            PumpUntil(() => File.Exists(statusPath) && JsonDocument.Parse(File.ReadAllText(statusPath)).RootElement.GetProperty("ReloadCount").GetInt32() > 0);
+            var window = (HotkeyWindow)typeof(TrayApplication).GetField("_hotkeys", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!;
+            SequenceStroke(window, binding.Keys[0]); Equal(Directory.Exists(destination), false);
+            SequenceStroke(window, binding.Keys[1]);
+            var copied = Path.Combine(destination, "child", "new.txt"); PumpUntil(() => File.Exists(copied));
+            Equal(File.ReadAllText(copied), "copied after final chord");
+        }
+        finally { app.ExitThread(); }
     }
 
     private static void TestWorkspace()

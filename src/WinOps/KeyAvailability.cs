@@ -22,7 +22,7 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
     }
 
     // Probe and immediately release native registrations; never keep a key reserved merely for a dialog preview.
-    public static KeyAvailability Check(string directory, Binding candidate, IReadOnlyList<Binding>? activeBindings = null)
+    public static KeyAvailability Check(string directory, Binding candidate, IReadOnlyList<Binding>? activeBindings = null, IReadOnlySet<Hotkey>? ownedKeys = null)
     {
         try
         {
@@ -31,13 +31,14 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
             if (mapped != null) return new(false, $"Already mapped to {mapped.ActionName}", mapped.ConfigLine);
             var keyboard = candidate.Kind == TriggerKind.Hotkey ? candidate.Hotkey :
                 candidate.Mouse is { VirtualKey: > 0 } mouse ? new Hotkey(mouse.Modifiers, mouse.VirtualKey) : default;
-            if (keyboard.VirtualKey != 0 && ObservedShortcuts.Find(keyboard) is { } usage)
-                return new(false, "Shortcut advertised by a running application", usage + ". Choose another key; a held keyboard shortcut can also run before a mouse click.");
+            var chords = candidate.Kind == TriggerKind.Hotkey ? candidate.Keys : new[] { keyboard };
+            foreach (var chord in chords.Where(key => key.VirtualKey != 0))
+                if (ObservedShortcuts.Find(chord) is { } usage)
+                    return new(false, "Shortcut advertised by a running application", usage + ". Choose another key; each sequence step is checked.");
             if (candidate.Kind == TriggerKind.Hotkey)
             {
-                using var probe = new HotkeyWindow();
-                probe.Apply([candidate]);
-                if (CommonShortcuts.Find(keyboard) is { } common) return Likely(common);
+                HotkeyWindow.CheckAvailable([candidate], ownedKeys);
+                foreach (var chord in candidate.Keys) if (CommonShortcuts.Find(chord) is { } common) return Likely(common);
                 return new(true, "No conflict found; application usage unverified", "Checked WinOps mappings, Windows global registration, and shortcuts advertised in running applications' native menus. Private/local shortcuts, custom menus, closed applications, and keyboard hooks cannot all be discovered. This does not confirm the key is unused. Checked again when you create the trigger.");
             }
             if (candidate.Kind == TriggerKind.HotkeyMouse)

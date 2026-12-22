@@ -13,7 +13,7 @@ internal static partial class Program
 
     private static int Main()
     {
-        Architecture(); SidebarChecks(); RecursiveCopyChecks(); UnboundAndErrorChecks(); ExtrasLogic(); Parsing(); Matching(); History(); Geometry(); Documentation(); EditorPolicy(); Execution();
+        Architecture(); HotkeySequenceChecks(); SidebarChecks(); RecursiveCopyChecks(); UnboundAndErrorChecks(); ExtrasLogic(); Parsing(); Matching(); History(); Geometry(); Documentation(); EditorPolicy(); Execution();
         Console.WriteLine($"{_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
     }

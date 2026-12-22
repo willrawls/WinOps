@@ -74,6 +74,9 @@ public sealed record Binding(Hotkey Hotkey, string Text, string ActionName)
     public MouseGesture? Mouse { get; init; }
     public string? Path { get; init; }
     public IReadOnlyList<string> Arguments { get; init; } = [];
+    public IReadOnlyList<Hotkey> Sequence { get; init; } = [];
+    // Older callers constructing a single-key Binding keep their existing behavior.
+    public IReadOnlyList<Hotkey> Keys => Sequence.Count == 0 ? new[] { Hotkey } : Sequence;
     public string ConfigLine => (Kind switch
     {
         TriggerKind.HotkeyMouse => "HotkeyMouse:", TriggerKind.WatchFolder => "WatchFolder:",
@@ -133,13 +136,15 @@ public static class Configuration
                 }
                 else
                 {
-                    var hotkey = Hotkey.Parse(keyText);
-                    binding = new Binding(hotkey, keyText, action);
-                    identity = $"Key:{hotkey.Modifiers}:{hotkey.VirtualKey}";
+                    var sequence = HotkeySequence.Parse(keyText);
+                    binding = new Binding(sequence[0], keyText, action) { Sequence = sequence };
+                    identity = "Key:" + string.Join("/", sequence.Select(key => $"{key.Modifiers}:{key.VirtualKey}"));
                 }
                 if (seen.TryGetValue(identity, out var previous) && (validateWatchDuplicates || binding.Kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse))
                     throw new FormatException($"Duplicate hotkey or watch trigger '{keyText}', already used by action '{previous}'.");
                 seen.TryAdd(identity, action);
+                if (binding.Kind == TriggerKind.Hotkey && bindings.FirstOrDefault(previous => previous.Kind == TriggerKind.Hotkey && BindingConflicts.Overlap(previous, binding)) is { } prefix)
+                    throw new FormatException($"Ambiguous shortcut prefix '{keyText}', overlaps '{prefix.Text}' for action '{prefix.ActionName}' on line {prefix.SourceLine}.");
                 bindings.Add(binding with { SourceLine = i + 1, Arguments = call.Arguments });
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException or NotSupportedException)

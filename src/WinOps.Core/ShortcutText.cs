@@ -14,9 +14,9 @@ public static class ShortcutText
             var normalized = Normalize(alternative);
             try
             {
-                var key = Hotkey.Parse(normalized);
-                if (candidate.Kind == TriggerKind.Hotkey && candidate.Hotkey == key) return true;
-                if (candidate.Kind == TriggerKind.HotkeyMouse && candidate.Mouse is { VirtualKey: > 0 } mouse && key == new Hotkey(mouse.Modifiers, mouse.VirtualKey)) return true;
+                var sequence = HotkeySequence.Parse(normalized);
+                if (candidate.Kind == TriggerKind.Hotkey && (sequence.Count == 1 ? candidate.Keys.Contains(sequence[0]) : candidate.Keys.SequenceEqual(sequence))) return true;
+                if (candidate.Kind == TriggerKind.HotkeyMouse && sequence.Count == 1 && candidate.Mouse is { VirtualKey: > 0 } mouse && sequence[0] == new Hotkey(mouse.Modifiers, mouse.VirtualKey)) return true;
             }
             catch (FormatException) { /* Unrecognized/localized labels cannot establish availability. */ }
             if (candidate.Kind == TriggerKind.HotkeyMouse)

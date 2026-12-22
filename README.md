@@ -129,7 +129,21 @@ For example, this manual-only binding supplies two literal folder arguments:
 =CopyNewFilesToRight("C:\Source","D:\Destination")
 ```
 
-A regular hotkey may precede `=`. Multi-key sequences are still part of the application rework preview. Manual runs prompt for Source and Destination with browsing and recent-folder history; the destination may be a new directory. Configured triggers use their supplied arguments without prompting. If an action has multiple distinct configured argument sets, use the corresponding trigger rather than the ambiguous Run entry.
+A regular hotkey or a sequence of up to three keys may precede `=`. Manual runs prompt for Source and Destination with browsing and recent-folder history; the destination may be a new directory. Configured triggers use their supplied arguments without prompting. If an action has multiple distinct configured argument sets, use the corresponding trigger rather than the ambiguous Run entry.
+
+### Multi-key shortcuts
+
+```ini
+Ctrl+Shift+Alt+1+R=CopyNewFilesToRight("C:\Source","D:\Destination")
+```
+
+Press **Ctrl+Shift+Alt+1**, release **1**, then press **Ctrl+Shift+Alt+R**. Modifiers apply to every step; they may stay held or be pressed again. The action receives its configured Source and Destination only after the complete sequence. Up to three regular keys are supported: `Ctrl+Shift+Alt+1+R+N`. Repeated keys work too: `Ctrl+Shift+Alt+1+1` requires releasing and pressing **1** again. Holding a key does not advance the sequence.
+
+Complete each next step within **1.5 seconds**. Stop, shutdown and reload clear pending input. Shared prefixes such as `1+R` and `1+Q` are allowed. A whole shortcut cannot also be the prefix of another: `1` together with `1+R`, or `1+R` together with `1+R+N`, is rejected with the action names/configuration line. Different complete sequences can call the same action with different arguments.
+
+Windows registrations reserve only first chords while idle. Required continuation chords are checked at load and temporarily reserved while waiting; they are released on completion, timeout or cancellation. An existing single shortcut used as a continuation runs its normal action when idle and the sequence action when expected. If another application claims a continuation later, WinOps cancels that attempt and reports the affected action. No keyboard hook or new UI Automation scan is used.
+
+The recognizer sees registered chords, not every typed key: unrelated unregistered input does not cancel a pending sequence; its timeout still applies. A different registered chord abandons the old sequence and is processed as a fresh shortcut. In **New → Hotkey**, choose the first key on the virtual keyboard and enter up to two additional key names in **Next keys** (for example `R`, `1`, or `R+N`). Hotkey+mouse gestures still use one held regular key.
 
 Arguments are strings, never C# expressions. Quote paths containing commas or parentheses; double a quote inside a quoted value. Backslashes stay literal. The host exposes these values as `context.Arguments`. `FolderPair` metadata requests the standard pair of folder prompts.
 
@@ -157,8 +171,8 @@ public interface IWatchAction : IWinOpsAction
 }
 
 public enum ActionCategory { Window, Mouse, Keyboard, FileSystem, Common }
-public enum ActionInputKind { None, Folder, File, FolderOrFile }
-public enum TriggerKind { Hotkey, HotkeyMouse, WatchFolder, WatchFile }
+public enum ActionInputKind { None, Folder, File, FolderOrFile, FolderPair }
+public enum TriggerKind { Hotkey, HotkeyMouse, WatchFolder, WatchFile, Unbound }
 ```
 
 `Description` supplies the Run tooltip and generated action documentation. `Category` describes the action; it does not restrict which APIs it may use. `Input` controls path prompts and watch compatibility. An `IWatchAction` additionally supplies the authoritative watched path and interval. Environment variables in `WatchPath` are expanded by the host. Use a whole-second interval from zero through 999:59:59; zero selects filesystem events and a positive value selects change polling. The path must exist when its watch binding loads.

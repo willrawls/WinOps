@@ -17,6 +17,7 @@ public sealed class NewTriggerDialog : Form
     private readonly string _initialTemplate;
     private readonly ToolTip _tooltips = new();
     private readonly ShortcutKeyboard _keyboard = new();
+    private readonly TextBox _nextKeys = new() { Name = "SequenceNextKeys", Dock = DockStyle.Fill, PlaceholderText = "Optional: R or R+N (same modifiers on every press)" };
     private readonly ComboBox _mouse = new() { Name = "MouseButton", DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
     private readonly PathHistoryComboBox _path;
     private readonly ComboBox _action = new() { Name = "Action", DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
@@ -66,6 +67,11 @@ public sealed class NewTriggerDialog : Form
         if (kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse)
         {
             table.Controls.Add(_keyboard);
+            if (kind == TriggerKind.Hotkey)
+            {
+                table.Controls.Add(Row("Next keys (0–2)", _nextKeys));
+                table.Controls.Add(new Label { AutoSize = true, Text = "For 1 → R, choose 1 above and enter R here. For 1 → 1 enter 1. Release each regular key before pressing the next. Timeout: 1.5 seconds between presses.", MaximumSize = new Size(1000, 0) });
+            }
             if (kind == TriggerKind.HotkeyMouse)
             {
                 _mouse.Items.AddRange(MouseGesture.Buttons); _mouse.SelectedIndex = 0;
@@ -127,6 +133,7 @@ public sealed class NewTriggerDialog : Form
         _action.SelectedIndexChanged += (_, _) => UpdateNewAction();
         _name.TextChanged += (_, _) => UpdateCreateEnabled();
         _keyboard.SelectionChanged += UpdatePreview;
+        _nextKeys.TextChanged += (_, _) => UpdatePreview();
         _mouse.SelectedIndexChanged += (_, _) => UpdatePreview();
         _path.TextChanged += (_, _) => { if (!_settingTemplateDefaults) _watchPathEdited = true; UpdatePreview(); };
         _template.TextChanged += (_, _) =>
@@ -172,7 +179,8 @@ public sealed class NewTriggerDialog : Form
     // Read canonical names from the virtual keyboard; punctuation glyphs remain display-only.
     private string GestureText()
     {
-        return _keyboard.GestureText + (_kind == TriggerKind.HotkeyMouse ? "+" + (string)_mouse.SelectedItem! : "");
+        return _keyboard.GestureText + (_kind == TriggerKind.HotkeyMouse ? "+" + (string)_mouse.SelectedItem! :
+            _nextKeys.Text.Trim().Length > 0 ? "+" + _nextKeys.Text.Trim() : "");
     }
     private void UpdatePreview()
     {

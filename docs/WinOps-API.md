@@ -35,6 +35,8 @@ public sealed class ShowWindowDetails : IWinOpsAction
 
 An optional configuration line `=ShowWindowDetails` declares the action without a trigger; it must still exist/compile. Unbound declarations never reserve a key or create a watch.
 
+Keyboard bindings also accept up to three regular keys after shared modifiers, such as `Ctrl+Shift+Alt+1+R=CopyNewFilesToRight("C:\Source","D:\Destination")`. The final chord dispatches the normal action with `context.Arguments`; intermediate keys never invoke it. `Binding.Keys` exposes normalized chords, while `Binding.Hotkey` remains the first chord for compatibility. `HotkeySequenceMatcher` contains the pure recognition rules in Core; `HotkeyWindow` owns native registrations. See [sequence rules](../README.md#multi-key-shortcuts).
+
 Save as `Actions/ShowWindowDetails.cs`, then run it from **Actions → Run**, or bind it in configuration. Constructors and metadata getters must be side-effect free: they run during compilation/validation. There must be a public parameterless constructor. Each invocation constructs a fresh action instance; instance fields do not persist across runs.
 
 | Member | Required/default | Meaning |

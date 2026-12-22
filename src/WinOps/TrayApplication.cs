@@ -114,6 +114,7 @@ public sealed class TrayApplication : ApplicationContext
             RequestReload();
         };
         _hotkeys.Pressed += binding => Dispatch(binding, new(), _sourceVersion);
+        _hotkeys.SequenceFailed += message => { _log.Error(message); NotifyError(ErrorText.Notification("Shortcut sequence canceled", message)); };
         _hotkeys.CloseRequested += ExitThread;
         _debounce.Tick += async (_, _) => { _debounce.Stop(); await ReloadAsync(); };
         _watcher = new FileSystemWatcher(directory) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.DirectoryName };
@@ -276,11 +277,9 @@ public sealed class TrayApplication : ApplicationContext
     {
         using var dialog = new NewTriggerDialog(_directory, kind, future =>
         {
-            using var probe = new HotkeyWindow();
-            var owned = _execution.Enabled ? _bindings.Where(b => b.Kind == TriggerKind.Hotkey).Select(b => b.Hotkey).ToHashSet() : [];
-            probe.Apply(future.Where(b => b.Kind == TriggerKind.Hotkey && !owned.Contains(b.Hotkey)).ToArray());
+            HotkeyWindow.CheckAvailable(future, _hotkeys.OwnedKeys);
             using var sources = new TriggerSources(future, _directory, (_, _) => { }, _log.Warning, () => _execution.Epoch);
-        }, ex => _log.Error("New trigger validation failed.", ex), binding => KeyAvailability.Check(_directory, binding, _bindings));
+        }, ex => _log.Error("New trigger validation failed.", ex), binding => KeyAvailability.Check(_directory, binding, _bindings, _hotkeys.OwnedKeys));
         if (dialog.ShowDialog() != DialogResult.OK) return;
         RequestReload();
         if (dialog.CreatedActionPath != null) Open(dialog.CreatedActionPath);
@@ -300,7 +299,7 @@ public sealed class TrayApplication : ApplicationContext
             (string.Equals(Path.GetDirectoryName(relative), "Actions", StringComparison.OrdinalIgnoreCase) && Path.GetExtension(relative).Equals(".cs", StringComparison.OrdinalIgnoreCase)))
             Post(RequestReload);
     }
-    private void RequestReload() { _generation++; _debounce.Stop(); _debounce.Start(); }
+    private void RequestReload() { _hotkeys.ResetSequence(); _generation++; _debounce.Stop(); _debounce.Start(); }
 
     // Prepare off-thread, commit trigger registrations and assemblies together, then regenerate the public catalog.
     private async Task ReloadAsync()
