@@ -256,7 +256,7 @@ public sealed class TrayApplication : ApplicationContext
             ReviewCopy = preview => (IReadOnlyList<string>?)_dispatcher.Invoke((Func<IReadOnlyList<string>?>)(() =>
             {
                 if (!_execution.Allows(epoch) || _closing) return null;
-                using var dialog = new CopyPreviewDialog(preview);
+                using var dialog = new CopyPreviewDialog(preview, reportWarning: message => _log.Warning($"[{name}] {message}"));
                 var result = dialog.ShowDialog(_workspace is { Visible: true } ? _workspace : null);
                 return result == DialogResult.OK && _execution.Allows(epoch) && !_closing ? dialog.SelectedPaths : null;
             })),

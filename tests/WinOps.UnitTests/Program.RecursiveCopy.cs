@@ -38,6 +38,13 @@ internal static partial class Program
             Equal(fs.Attributes(Path.Combine(target, "empty")), (FileAttributes?)FileAttributes.Directory);
             Equal(RecursiveCopy.Run(source, target, fs), new CopyResult(0, 0, 4));
         });
+        Test("Copy selection totals count only files and retain sizes larger than 32 bits", () =>
+        {
+            CopyPreviewItem[] items = [new("folder", true, false, 999), new("new", false, false, 3_000_000_000), new("replace", false, true, 4_000_000_000), new("empty", false, false, 0)];
+            Equal(CopySelectionTotals.From(items), new CopySelectionTotals(3, 7_000_000_000));
+            Equal(CopySelectionTotals.From(items.Where(x => x.RelativePath == "replace")), new CopySelectionTotals(1, 4_000_000_000));
+            Equal(CopySelectionTotals.From([]), new CopySelectionTotals(0, 0));
+        });
         Test("Copy preview cancel and empty selection perform no writes", () =>
         {
             var fs = new MemoryCopyFiles(); var source = P("preview-source"); var target = P("preview-target");
@@ -46,7 +53,7 @@ internal static partial class Program
             RecursiveCopy.Run(source, target, fs, plan =>
             {
                 Equal(fs.Nodes.Count, before); Equal(plan.Source, source); Equal(plan.Destination, target);
-                Equal(plan.Items.Any(x => x.RelativePath == "new.txt" && !x.IsDirectory), true);
+                Equal(plan.Items.Any(x => x.RelativePath == "new.txt" && !x.IsDirectory && x.SizeBytes == 10), true);
                 Equal(plan.Items.Any(x => x.RelativePath == "empty" && x.IsDirectory), true);
                 return null;
             });

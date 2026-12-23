@@ -90,6 +90,36 @@ internal static partial class Program
         });
         if (args.Contains("--ui"))
         {
+            Check("Copy preview bulk selection, byte totals, font sizing and Explorer buttons", () =>
+            {
+                var preview = new CopyPreview("source folder", "destination folder", [new("child", true, false), new(Path.Combine("child", "a.txt"), false, true, 12), new("new.txt", false, false, 20)]);
+                var opened = new List<string>();
+                using var dialog = new CopyPreviewDialog(preview, openFolder: path => opened.Add(path));
+                dialog.Show(); Application.DoEvents();
+                var list = (CheckedListBox)dialog.Controls.Find("CopyItems", true).Single();
+                var totals = dialog.Controls.Find("CopyTotals", true).Single();
+                Contains(totals.Text, "2 files checked"); Contains(totals.Text, "32 bytes");
+                list.SetItemChecked(0, false); Contains(totals.Text, "1 file checked"); Contains(totals.Text, "20 bytes");
+                list.SetItemChecked(1, true); Equal(list.GetItemChecked(0), true); Contains(totals.Text, "32 bytes");
+                dialog.Controls.Find("SelectNoneCopy", true).OfType<Button>().Single().PerformClick();
+                Contains(totals.Text, "0 files checked"); Contains(totals.Text, "0 bytes"); Equal(dialog.SelectedPaths.Count, 0);
+                Equal(dialog.Controls.Find("ProceedCopy", true).Single().Enabled, false);
+                dialog.Controls.Find("SelectAllCopy", true).OfType<Button>().Single().PerformClick();
+                Equal(dialog.SelectedPaths.Count, 3); Contains(totals.Text, "32 bytes");
+                var heading = (TextBox)dialog.Controls.Find("CopyHeading", true).Single(); var before = heading.Height;
+                using var font = new Font(heading.Font.FontFamily, heading.Font.Size + 8);
+                heading.Font = font; Application.DoEvents();
+                if (heading.Height <= before || heading.ClientSize.Height < heading.Font.Height * heading.Lines.Length)
+                    throw new Exception("Header did not grow to fit its font and all lines.");
+                dialog.Controls.Find("OpenCopySource", true).OfType<Button>().Single().PerformClick();
+                dialog.Controls.Find("OpenCopyDestination", true).OfType<Button>().Single().PerformClick();
+                Equal(string.Join("|", opened), "source folder|destination folder");
+                Equal(dialog.DialogResult, DialogResult.None);
+                dialog.Close();
+                using var failed = new CopyPreviewDialog(preview, openFolder: _ => throw new IOException("fixture unavailable"));
+                failed.Show(); failed.Controls.Find("OpenCopyDestination", true).OfType<Button>().Single().PerformClick();
+                Contains(failed.Controls.Find("FolderOpenStatus", true).Single().Text, "fixture unavailable"); failed.Close();
+            });
             Check("Copy preview selection, cancellation and timeout fail closed", () =>
             {
                 var preview = new CopyPreview("source", "destination", [new("child", true, false), new(Path.Combine("child", "a.txt"), false, false), new("new.txt", false, false)]);

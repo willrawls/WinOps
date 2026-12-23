@@ -11,8 +11,20 @@ public interface ICopyFileSystem
 }
 
 /// <summary>One proposed relative path; directories are listed only when missing.</summary>
-public sealed record CopyPreviewItem(string RelativePath, bool IsDirectory, bool Overwrite);
+public sealed record CopyPreviewItem(string RelativePath, bool IsDirectory, bool Overwrite, long SizeBytes = 0);
 public sealed record CopyPreview(string Source, string Destination, IReadOnlyList<CopyPreviewItem> Items);
+
+/// <summary>Source bytes for checked files; folders contribute neither a file nor bytes.</summary>
+public sealed record CopySelectionTotals(int FileCount, long SizeBytes)
+{
+    public static CopySelectionTotals From(IEnumerable<CopyPreviewItem> selected)
+    {
+        var count = 0; long bytes = 0;
+        foreach (var item in selected.Where(x => !x.IsDirectory))
+        { count++; bytes = checked(bytes + item.SizeBytes); }
+        return new(count, bytes);
+    }
+}
 
 public sealed record CopyResult(int Copied, int Replaced, int Skipped);
 
@@ -64,7 +76,7 @@ public static class RecursiveCopy
                 if (targetFlags is { } existing && (existing & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                     throw new IOException("Destination is a link or directory, not a regular file: " + target);
                 if (targetFlags != null && files.Length(target) >= files.Length(item)) { skipped++; continue; }
-                proposed.Add(new(Path.GetRelativePath(source, item), false, targetFlags != null));
+                proposed.Add(new(Path.GetRelativePath(source, item), false, targetFlags != null, files.Length(item)));
             }
         }
         // Enumeration and review are read-only. Cancel/timeout (null) must never create a destination.
