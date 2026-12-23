@@ -18,7 +18,7 @@ internal static partial class Program
             var root = Fixture("edit-availability"); var bindings = Configuration.Parse(File.ReadAllText(Path.Combine(root, "WinOps.config")));
             using var owner = new HotkeyWindow(); owner.Apply(bindings);
             Equal(KeyAvailability.Check(root, bindings.Single(), bindings, owner.OwnedKeys).Available, false);
-            Equal(KeyAvailability.Check(root, bindings.Single(), bindings, owner.OwnedKeys, editedLine: 1).Available, true);
+            Equal(KeyAvailability.Check(root, bindings.Single(), bindings, owner.OwnedKeys, editedLine: bindings.Single().SourceLine).Available, true);
         });
         if (!args.Contains("--ui")) return;
         Check("Log navigation, selection, no-wrap, copy and clear operate on whole entries", TestLogWorkspace);

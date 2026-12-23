@@ -299,6 +299,9 @@ public sealed class WorkspaceWindow : Form
             catch (Exception ex) { feedback.Text = "Could not read log: " + ex.Message; }
         }
         grid.SelectionChanged += (_, _) => DisplaySelected();
+        // SelectionChanged can run before CurrentRow moves to the new row. Refresh again once
+        // the current cell is committed, for both mouse selection and keyboard navigation.
+        grid.CurrentCellChanged += (_, _) => DisplaySelected();
         copy.Click += (_, _) =>
         {
             if (selected == null) return;
