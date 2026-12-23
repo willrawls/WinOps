@@ -43,4 +43,10 @@ public sealed class LogFile(string directory)
         // Detect a non-writable install directory before startup continues into tray initialization.
         using var stream = new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
     }
+
+    // The UI explicitly requests this. Serialize with rotation/appends; keep archived logs intact.
+    public void Clear()
+    {
+        lock (_gate) File.WriteAllText(Path, "", new UTF8Encoding(false));
+    }
 }

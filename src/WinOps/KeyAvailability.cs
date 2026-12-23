@@ -22,12 +22,19 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
     }
 
     // Probe and immediately release native registrations; never keep a key reserved merely for a dialog preview.
-    public static KeyAvailability Check(string directory, Binding candidate, IReadOnlyList<Binding>? activeBindings = null, IReadOnlySet<Hotkey>? ownedKeys = null)
+    public static KeyAvailability Check(string directory, Binding candidate, IReadOnlyList<Binding>? activeBindings = null, IReadOnlySet<Hotkey>? ownedKeys = null, int? editedLine = null)
     {
         try
         {
-            var configured = ActionFiles.ReadBindings(directory, File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8));
-            var mapped = configured.Concat(activeBindings ?? []).FirstOrDefault(binding => BindingConflicts.Overlap(binding, candidate));
+            var content = File.ReadAllText(Path.Combine(directory, "WinOps.config"), Encoding.UTF8);
+            if (editedLine is > 0)
+            {
+                var lines = content.Replace("\r", "").Split('\n');
+                if (editedLine.Value <= lines.Length) lines[editedLine.Value - 1] = "";
+                content = string.Join('\n', lines);
+            }
+            var configured = ActionFiles.ReadBindings(directory, content);
+            var mapped = configured.Concat(activeBindings ?? []).Where(binding => editedLine == null || binding.SourceLine != editedLine.Value).FirstOrDefault(binding => BindingConflicts.Overlap(binding, candidate));
             if (mapped != null) return new(false, $"Already mapped to {mapped.ActionName}", mapped.ConfigLine);
             var keyboard = candidate.Kind == TriggerKind.Hotkey ? candidate.Hotkey :
                 candidate.Mouse is { VirtualKey: > 0 } mouse ? new Hotkey(mouse.Modifiers, mouse.VirtualKey) : default;
@@ -45,8 +52,7 @@ public sealed record KeyAvailability(bool Available, string Message, string Deta
             {
                 if (candidate.Mouse!.VirtualKey != 0)
                 {
-                    using var probe = new HotkeyWindow();
-                    probe.Apply([new Binding(new Hotkey(candidate.Mouse.Modifiers, candidate.Mouse.VirtualKey), candidate.Text[..candidate.Text.LastIndexOf('+')], candidate.ActionName)]);
+                    HotkeyWindow.CheckAvailable([new Binding(new Hotkey(candidate.Mouse.Modifiers, candidate.Mouse.VirtualKey), candidate.Text[..candidate.Text.LastIndexOf('+')], candidate.ActionName)], ownedKeys);
                     if (CommonShortcuts.Find(keyboard) is { } common) return Likely(common);
                     return new(true, "No conflict found; application/mouse usage unverified", "Checked WinOps bindings, Windows global registration and running applications' native menus for the held keyboard shortcut. Private shortcuts and the complete mouse combination cannot be verified.");
                 }

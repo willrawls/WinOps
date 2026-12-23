@@ -41,6 +41,7 @@ public static class NewTriggerService
         // Validate existing sources as well, without changing the active host snapshot.
         using (var current = PreparedReload.Prepare(directory, new Dictionary<string, CompiledAction>()))
         {
+            ConfigurationEditor.ValidateParameters(newMetadata ?? current.Actions[binding.ActionName].Metadata, binding);
             bindings = bindings.Select(item =>
             {
                 var metadata = item.ActionName == newActionName ? newMetadata! : current.Actions[item.ActionName].Metadata;

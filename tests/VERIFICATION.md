@@ -10,6 +10,8 @@ Bitdefender's [Advanced Threat Defense documentation](https://www.bitdefender.co
 
 Configuration-table projection and row replacement (including LF/CRLF, comments, malformed rows and stale data), the restricted key whitelist and shifted-punctuation mapping are tested in Core. Actual Dark Owl rendering, double-click/modal editing, parameter collection, concurrent-save rejection and validation rollback are Windows CI integration checks. CI publishes configuration-table/editor screenshots; none of these GUI tests run locally.
 
+Log grouping, multiline preservation, duplicate timestamps and malformed/orphan text are also pure tests. CI verifies the shared New/Edit control, visible key-box counts, template preparation/final creation, Settings navigation order, log-row selection, full-entry copying through an injected clipboard and explicit Clear Log on isolated fixture files. The real user's log is never cleared by tests or installation.
+
 ```powershell
 dotnet run --project tests/WinOps.UnitTests/WinOps.UnitTests.csproj -c Release
 ```

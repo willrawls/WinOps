@@ -14,6 +14,9 @@ public sealed class WorkspaceWindow : Form
     private readonly Action _reload, _toggle;
     private readonly Action<string> _warning;
     private readonly Action<string, ConfigurationRow, Binding> _saveBinding;
+    private readonly Action _clearLog;
+    private readonly Action<string> _copyLogItem;
+    private readonly Func<Binding, int?, KeyAvailability>? _checkBinding;
     private bool _bindingEditorOpen;
     private readonly FlowLayoutPanel _sidebar = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8) };
     private readonly FlowLayoutPanel _content = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(26) };
@@ -30,10 +33,14 @@ public sealed class WorkspaceWindow : Form
     private string StatePath => Path.Combine(_directory, "WinOps.workspace.json");
 
     public WorkspaceWindow(string directory, Action<string> open, Action<string> run,
-        Action<TriggerKind> create, Action reload, Action toggle, Action<string> warning, Action<string, ConfigurationRow, Binding>? saveBinding = null)
+        Action<TriggerKind> create, Action reload, Action toggle, Action<string> warning, Action<string, ConfigurationRow, Binding>? saveBinding = null,
+        Action? clearLog = null, Action<string>? copyLogItem = null, Func<Binding, int?, KeyAvailability>? checkBinding = null)
     {
         (_directory, _open, _run, _create, _reload, _toggle, _warning) = (directory, open, run, create, reload, toggle, warning);
         _saveBinding = saveBinding ?? ((_, _, _) => throw new InvalidOperationException("This workspace is not connected to a configuration editor."));
+        _clearLog = clearLog ?? (() => throw new InvalidOperationException("This workspace is not connected to the log writer."));
+        _copyLogItem = copyLogItem ?? Clipboard.SetText;
+        _checkBinding = checkBinding;
         _state = LoadState();
         Text = "Will’s WinOps"; Icon = AppIcons.Enabled;
         Font = new Font("Segoe UI", 10); AutoScaleMode = AutoScaleMode.Dpi;
@@ -150,12 +157,12 @@ public sealed class WorkspaceWindow : Form
             if (_state.CSharpExpanded)
                 foreach (var file in TemplateFiles()) _sidebar.Controls.Add(Nav(Path.GetFileName(file), () => Select("Template", file), 28, _selection == "Template" && _selectedName == file));
         }
-        _sidebar.Controls.Add(Nav("Configuration", () => Select("Configuration"), selected: _selection == "Configuration"));
-        _sidebar.Controls.Add(Nav("Log", () => Select("Log"), selected: _selection == "Log"));
         Heading("Settings", _state.SettingsExpanded);
         if (_state.SettingsExpanded)
         {
             _sidebar.Controls.Add(Nav("Preferences", () => Select("Settings"), 14, _selection == "Settings"));
+            _sidebar.Controls.Add(Nav("Log", () => Select("Log"), 14, _selection == "Log"));
+            _sidebar.Controls.Add(Nav("Configuration", () => Select("Configuration"), 14, _selection == "Configuration"));
             _sidebar.Controls.Add(Nav("Help", () => _open(Path.Combine(_directory, "README.md")), 14));
         }
         DarkOwlTheme.Apply(_sidebar); _sidebar.ResumeLayout();
@@ -197,17 +204,7 @@ public sealed class WorkspaceWindow : Form
             Command("Edit template", () => _open(_selectedName)); Command("New action…", ShowNewMenu);
         }
         else if (_selection == "Configuration") ShowConfiguration();
-        else if (_selection == "Log")
-        {
-            AddText(_selection, true);
-            var path = Path.Combine(_directory, _selection == "Log" ? "WinOps.log" : "WinOps.config");
-            Command("Open in editor", () => _open(path)); if (_selection == "Configuration") Command("Reload now", _reload);
-            try { var text = File.Exists(path) ? File.ReadAllText(path) : "File does not exist yet.";
-                text = text.Length > 32000 ? text[^32000..] : text;
-                text = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", Environment.NewLine);
-                _content.Controls.Add(new TextBox { Multiline = true, ReadOnly = true, Text = text, Height = 380, Width = 650, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 10) }); }
-            catch (Exception ex) { AddText("Could not read file: " + ex.Message); }
-        }
+        else if (_selection == "Log") ShowLog();
         else if (_selection == "Settings")
         {
             AddText("Settings", true); Command(_isEnabled ? "Stop actions" : "Enable actions", _toggle);
@@ -250,7 +247,7 @@ public sealed class WorkspaceWindow : Form
                 _bindingEditorOpen = true;
                 try
                 {
-                    using var editor = new BindingEditorDialog(_directory, row, _actions, replacement => _saveBinding(snapshot, row, replacement));
+                    using var editor = new BindingEditorDialog(_directory, row, _actions, replacement => _saveBinding(snapshot, row, replacement), availability: _checkBinding == null ? null : candidate => _checkBinding(candidate, row.Line));
                     editor.ShowDialog(this);
                 }
                 finally
@@ -264,11 +261,66 @@ public sealed class WorkspaceWindow : Form
         }
         catch (Exception ex) { AddText("Could not read configuration: " + ex.Message); }
     }
+    private void ShowLog()
+    {
+        AddText("Log", true);
+        var path = Path.Combine(_directory, "WinOps.log"); LogEntry? selected = null;
+        var toolbar = new FlowLayoutPanel { Name = "LogToolbar", Width = 650, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 10) };
+        var grid = new DataGridView { Name = "LogTable", Width = 650, Height = 210, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+            RowHeadersVisible = false, MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
+        foreach (var column in new[] { ("Date/Time", 35f), ("Command", 18f), ("Details", 70f) })
+            grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = column.Item1, FillWeight = column.Item2, SortMode = DataGridViewColumnSortMode.NotSortable });
+        var details = new TextBox { Name = "LogEntryDetails", Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both, Width = 650, Height = 280, Font = new Font("Consolas", 10), MaxLength = int.MaxValue };
+        var feedback = new Label { Name = "LogFeedback", AutoSize = true, MaximumSize = new Size(650, 0) };
+        var copy = new Button { Name = "CopyLogItem", Text = "Copy item", AutoSize = true, Enabled = false };
+        void DisplaySelected()
+        {
+            selected = grid.CurrentRow?.Tag as LogEntry;
+            details.Text = (selected?.Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", Environment.NewLine);
+            copy.Enabled = selected != null;
+        }
+        void Load()
+        {
+            selected = null; grid.Rows.Clear(); details.Clear(); copy.Enabled = false; feedback.Text = "";
+            try
+            {
+                if (File.Exists(path))
+                {
+                    // Share with appends and rotation; the table holds a snapshot, not an open file.
+                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
+                    foreach (var entry in LogDocument.Parse(reader.ReadToEnd()))
+                        grid.Rows[grid.Rows.Add(entry.DateTime, entry.Command, entry.Details)].Tag = entry;
+                }
+                if (grid.Rows.Count > 0)
+                { grid.CurrentCell = grid.Rows[^1].Cells[0]; grid.FirstDisplayedScrollingRowIndex = grid.Rows.Count - 1; }
+                DisplaySelected();
+            }
+            catch (Exception ex) { feedback.Text = "Could not read log: " + ex.Message; }
+        }
+        grid.SelectionChanged += (_, _) => DisplaySelected();
+        copy.Click += (_, _) =>
+        {
+            if (selected == null) return;
+            try { _copyLogItem(selected.Text); feedback.Text = "Entry copied."; }
+            catch (Exception ex) { feedback.Text = "Could not copy entry: " + ex.Message; _warning(feedback.Text); }
+        };
+        void Tool(string name, string text, Action click)
+        { var button = new Button { Name = name, Text = text, AutoSize = true }; button.Click += (_, _) => click(); toolbar.Controls.Add(button); }
+        Tool("OpenLog", "Open in editor", () => _open(path)); Tool("RefreshLog", "Refresh", Load);
+        Tool("ClearLog", "Clear Log", () =>
+        {
+            try { _clearLog(); Load(); feedback.Text = "Log cleared."; }
+            catch (Exception ex) { feedback.Text = "Could not clear log: " + ex.Message; _warning(feedback.Text); }
+        });
+        toolbar.Controls.Add(copy); _content.Controls.Add(toolbar); _content.Controls.Add(grid); _content.Controls.Add(details); _content.Controls.Add(feedback);
+        Load();
+    }
     private void ResizeContent()
     {
         var width = Math.Max(180, _content.ClientSize.Width - _content.Padding.Horizontal - 24);
         foreach (Control control in _content.Controls)
-        { if (control is Label label) label.MaximumSize = new Size(width, 0); else if (control is TextBox or DataGridView) control.Width = width; }
+        { if (control is Label label) label.MaximumSize = new Size(width, 0); else if (control is TextBox or DataGridView || control.Name == "LogToolbar") control.Width = width; }
     }
     private void ShowNewMenu() => Popup(_content,
         ("Hotkey", () => _create(TriggerKind.Hotkey)), ("Hotkey + mouse", () => _create(TriggerKind.HotkeyMouse)),

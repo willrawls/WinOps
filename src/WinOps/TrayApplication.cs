@@ -280,6 +280,21 @@ public sealed class TrayApplication : ApplicationContext
 
     private void NewTrigger(TriggerKind kind)
     {
+        if (kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse)
+        {
+            BindingEditorDialog? shared = null;
+            using (shared = new BindingEditorDialog(_directory, new ConfigurationRow(0, "", "", "", null, null), _actions.Values.Select(action => action.Metadata), binding =>
+            {
+                NewTriggerService.Add(_directory, binding, shared!.NewActionName, shared.NewActionTemplate,
+                    future => HotkeyWindow.CheckAvailable(future, _hotkeys.OwnedKeys));
+            }, creating: true, initialKind: kind, availability: binding => KeyAvailability.Check(_directory, binding, _bindings, _hotkeys.OwnedKeys)))
+            {
+                if (shared.ShowDialog(_workspace is { Visible: true } ? _workspace : null) != DialogResult.OK) return;
+                RequestReload();
+                if (shared.NewActionName is { } name) Open(Path.Combine(_directory, "Actions", name + ".cs"));
+            }
+            return;
+        }
         using var dialog = new NewTriggerDialog(_directory, kind, future =>
         {
             HotkeyWindow.CheckAvailable(future, _hotkeys.OwnedKeys);
@@ -396,7 +411,7 @@ public sealed class TrayApplication : ApplicationContext
                 {
                     ConfigurationEditor.Save(_directory, snapshot, row, replacement, _actions, future => HotkeyWindow.CheckAvailable(future, _hotkeys.OwnedKeys));
                     RequestReload();
-                });
+                }, _log.Clear, Clipboard.SetText, (candidate, line) => KeyAvailability.Check(_directory, candidate, _bindings, _hotkeys.OwnedKeys, line));
                 _workspace.VisibleChanged += (_, _) => WriteStatus();
             }
             RefreshWorkspace(); _workspace.OpenWorkspace(); _workspaceOpenError = null;

@@ -55,6 +55,7 @@ internal static partial class Program
             ExtendedChecks(args);
             ActionChecks(args);
             ConfigurationEditorIntegrationChecks(args);
+            SharedEditorLogChecks(args);
             DisabledChecks(args);
             WatchTemplateChecks();
             EditorAndShortcutChecks(args);

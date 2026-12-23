@@ -10,6 +10,7 @@ public sealed class BindingEditorDialog : Form
         _alt = new() { Text = "Alt", AutoSize = true }, _win = new() { Text = "Win", AutoSize = true };
     private readonly NumericUpDown _count = new() { Name = "KeyCount", Minimum = 1, Maximum = 3, Width = 65 };
     private readonly ComboBox[] _keys = Enumerable.Range(1, 3).Select(i => new ComboBox { Name = "Key" + i, DropDownStyle = ComboBoxStyle.DropDownList, Width = 115, DisplayMember = "Label" }).ToArray();
+    private readonly Label[] _keySeparators = Enumerable.Range(1, 3).Select(i => new Label { Name = "KeySeparator" + i, Text = "→", AutoSize = true, Padding = new Padding(4, 4, 4, 0) }).ToArray();
     private readonly ComboBox _mouse = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
     private readonly FlowLayoutPanel _keyboard = new() { AutoSize = true, Dock = DockStyle.Top, WrapContents = true };
     private readonly TableLayoutPanel _parameters = new() { AutoSize = true, Dock = DockStyle.Top, ColumnCount = 1 };
@@ -24,14 +25,27 @@ public sealed class BindingEditorDialog : Form
     private string? _argumentAction;
     private bool _extraArguments;
     private bool _updating = true;
+    private readonly Dictionary<string, string> _newTemplates = new(StringComparer.Ordinal);
+    private readonly bool _creating;
+    private readonly Func<Binding, KeyAvailability>? _availability;
+    private readonly System.Windows.Forms.Timer _availabilityDelay = new() { Interval = 350 };
+    private readonly System.Windows.Forms.Timer _snapshotPoll = new() { Interval = 1000 };
+    private Binding? _availabilityCandidate;
+    private KeyAvailability? _availabilityResult;
+    public string? NewActionName => _action.SelectedItem is ActionMetadata action && _newTemplates.ContainsKey(action.Name) ? action.Name : null;
+    public string? NewActionTemplate => NewActionName is { } name ? _newTemplates[name] : null;
     public Binding? Result { get; private set; }
 
-    public BindingEditorDialog(string directory, ConfigurationRow row, IEnumerable<ActionMetadata> actions, Action<Binding> save)
+    public BindingEditorDialog(string directory, ConfigurationRow row, IEnumerable<ActionMetadata> actions, Action<Binding> save, bool creating = false, TriggerKind initialKind = TriggerKind.Hotkey, Func<Binding, KeyAvailability>? availability = null)
     {
-        _save = save; _preferences = new DialogPreferences(directory);
+        _save = save; _creating = creating; _availability = availability; _preferences = new DialogPreferences(directory);
+        _availabilityDelay.Tick += (_, _) => CheckAvailability();
+        _snapshotPoll.Tick += (_, _) => RefreshAvailabilitySnapshot();
+        Shown += (_, _) => { if (_availability != null) _snapshotPoll.Start(); };
         _parameters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _watchPath = new PathHistoryComboBox(_preferences, () => SelectedKind == TriggerKind.WatchFolder) { Name = "WatchPath", Dock = DockStyle.Fill };
-        Text = "Edit configuration — WinOps"; Icon = AppIcons.Enabled; Font = new Font("Segoe UI", 10);
+        Text = creating ? "New " + NewTriggerDialog.DisplayName(initialKind) + " — WinOps" : "Edit configuration — WinOps"; Icon = AppIcons.Enabled; Font = new Font("Segoe UI", 10);
+        if (creating) _saveButton.Text = "Create";
         AutoScaleMode = AutoScaleMode.Dpi; StartPosition = FormStartPosition.CenterParent;
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
         ClientSize = new Size(Math.Min(1180, area.Width - 60), Math.Min(700, area.Height - 80));
@@ -47,7 +61,7 @@ public sealed class BindingEditorDialog : Form
         for (var i = 0; i < 3; i++)
         {
             _keys[i].Items.AddRange(EditorShortcut.Choices.Cast<object>().ToArray());
-            _keyboard.Controls.Add(new Label { Text = "→", AutoSize = true, Padding = new Padding(4, 4, 4, 0) });
+            _keyboard.Controls.Add(_keySeparators[i]);
             _keyboard.Controls.Add(_keys[i]); _keys[i].SelectedIndex = 0;
             _keys[i].SelectedIndexChanged += (_, _) => UpdatePreview();
         }
@@ -57,11 +71,17 @@ public sealed class BindingEditorDialog : Form
         body.Controls.Add(Row("Watch path", _watchPath, () => Browse(_watchPath, SelectedKind == TriggerKind.WatchFolder)));
         foreach (var action in actions.OrderBy(a => a.Name)) _action.Items.Add(action);
         body.Controls.Add(Row("Action", _action)); body.Controls.Add(_parameters); body.Controls.Add(_status);
+        if (creating)
+        {
+            var newAction = new Button { Name = "CreateActionSource", Text = "New action from template…", AutoSize = true };
+            newAction.Click += (_, _) => PrepareNewAction(directory, initialKind); body.Controls.Add(newAction);
+        }
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
         var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
         buttons.Controls.AddRange([cancel, _saveButton]); outer.Controls.Add(buttons, 0, 1); Controls.Add(outer); AcceptButton = _saveButton; CancelButton = cancel;
         var binding = row.Binding;
-        _kind.SelectedIndex = _kind.Items.Cast<KindChoice>().ToList().FindIndex(item => item.Kind == (binding?.Kind ?? TriggerKind.Hotkey));
+        _kind.SelectedIndex = _kind.Items.Cast<KindChoice>().ToList().FindIndex(item => item.Kind == (creating ? initialKind : binding?.Kind ?? TriggerKind.Hotkey));
+        _kind.Enabled = !creating;
         if (binding is { Kind: TriggerKind.Hotkey or TriggerKind.HotkeyMouse })
         {
             var mask = binding.Kind == TriggerKind.Hotkey ? binding.Hotkey.Modifiers : binding.Mouse!.Modifiers;
@@ -77,6 +97,7 @@ public sealed class BindingEditorDialog : Form
         var actionName = binding?.ActionName;
         if (actionName == null) { try { actionName = ActionCall.Parse(row.Action).Name; } catch (FormatException) { } }
         _action.SelectedIndex = _action.Items.Cast<ActionMetadata>().ToList().FindIndex(item => item.Name == actionName);
+        if (creating && _action.Items.Count > 0) _action.SelectedIndex = 0;
         if (binding != null) _argumentDrafts[binding.ActionName] = binding.Arguments.ToArray();
         _action.SelectedIndexChanged += (_, _) => { RememberArgumentDraft(); BuildParameters(); UpdatePreview(); };
         _kind.SelectedIndexChanged += (_, _) => UpdatePreview(); _count.ValueChanged += (_, _) => UpdatePreview(); _mouse.SelectedIndexChanged += (_, _) => UpdatePreview();
@@ -170,23 +191,56 @@ public sealed class BindingEditorDialog : Form
         _updating = true;
         try
         {
-            var keyboard = SelectedKind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse; _keyboard.Enabled = keyboard;
+            var keyboard = SelectedKind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse; _keyboard.Enabled = keyboard; _keyboard.Visible = keyboard;
             _count.Minimum = SelectedKind == TriggerKind.HotkeyMouse ? 0 : 1;
             _count.Maximum = SelectedKind == TriggerKind.HotkeyMouse ? 1 : 3;
             _count.Enabled = keyboard;
-            for (var i = 0; i < 3; i++) _keys[i].Enabled = keyboard && i < _count.Value;
+            for (var i = 0; i < 3; i++)
+            { _keys[i].Enabled = keyboard && i < _count.Value; _keys[i].Visible = keyboard && i < _count.Value; _keySeparators[i].Visible = keyboard && i < _count.Value; }
             if (keyboard && _keys.Take((int)_count.Value).Any(key => (key.SelectedItem as EditorKey)?.NeedsShift == true)) _shift.Checked = true;
             _mouse.Parent!.Visible = SelectedKind == TriggerKind.HotkeyMouse; _watchPath.Parent!.Visible = SelectedKind is TriggerKind.WatchFile or TriggerKind.WatchFolder;
-            _status.Text = BuildBinding().ConfigLine; _status.ForeColor = DarkOwlTheme.Accent; _saveButton.Enabled = true;
+            _availabilityDelay.Stop(); _availabilityCandidate = null; _availabilityResult = null;
+            var candidate = BuildBinding(); _status.Text = candidate.ConfigLine; _status.ForeColor = DarkOwlTheme.Accent; _saveButton.Enabled = true;
+            if (_availability != null && keyboard)
+            { _availabilityCandidate = candidate; _saveButton.Enabled = false; _status.Text += "\r\nChecking shortcut availability…"; _availabilityDelay.Start(); }
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException) { _status.Text = ex.Message; _status.ForeColor = DarkOwlTheme.Error; _saveButton.Enabled = false; }
+        catch (Exception ex) when (ex is FormatException or ArgumentException) { _availabilityDelay.Stop(); _availabilityCandidate = null; _status.Text = ex.Message; _status.ForeColor = DarkOwlTheme.Error; _saveButton.Enabled = false; }
         finally { _updating = false; }
+    }
+    private void CheckAvailability()
+    {
+        _availabilityDelay.Stop();
+        if (_availabilityCandidate is not { } candidate || _availability == null || IsDisposed) return;
+        _availabilityResult = _availability(candidate);
+        RefreshAvailabilitySnapshot();
+    }
+    private void RefreshAvailabilitySnapshot()
+    {
+        if (IsDisposed || _availabilityCandidate is not { } candidate || _availabilityResult is not { } result) return;
+        if (result.Available || result.IsLikely)
+        {
+            var snapshot = AutomationShortcuts.Snapshot(candidate); // Cached startup data only; never starts another scan.
+            if (snapshot.Usage != null) result = new(false, "Shortcut advertised by an application: " + snapshot.Usage);
+        }
+        _status.Text = candidate.ConfigLine + "\r\n" + result.Message;
+        _status.ForeColor = result.Available ? DarkOwlTheme.Accent : DarkOwlTheme.Error;
+        _saveButton.Enabled = result.Available;
+    }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { _availabilityDelay.Dispose(); _snapshotPoll.Dispose(); }
+        base.Dispose(disposing);
     }
     private void Save()
     {
         try
         {
-            var binding = BuildBinding(); _save(binding);
+            var binding = BuildBinding();
+            if (_availability != null && binding.Kind is TriggerKind.Hotkey or TriggerKind.HotkeyMouse)
+            { CheckAvailability(); if (!_saveButton.Enabled) return; }
+            _save(binding);
+            if (_creating && NewActionTemplate is { } template)
+                try { _preferences.RememberDirectory(Path.GetDirectoryName(template)!); } catch (Exception) { }
             foreach (var item in _fields.Where(item => item.Parameter.Input != ActionInputKind.None))
                 try
                 {
@@ -214,5 +268,45 @@ public sealed class BindingEditorDialog : Form
             using var chooser = new OpenFileDialog { Filter = "All files (*.*)|*.*", InitialDirectory = _preferences.CurrentDirectory() };
             if (chooser.ShowDialog(this) == DialogResult.OK) field.Text = chooser.FileName;
         }
+    }
+
+    private void PrepareNewAction(string directory, TriggerKind kind)
+    {
+        // Compile metadata in isolation to discover the same parameter fields used by existing
+        // actions. Source/config files are only created by the final Create callback.
+        using var dialog = new Form { Text = "New action source — WinOps", Font = Font, StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(Math.Min(1100, Screen.FromControl(this).WorkingArea.Width - 60), 280), MinimumSize = new Size(700, 280) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(20) };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var name = new TextBox { Name = "NewActionName", Dock = DockStyle.Fill };
+        var template = new ComboBox { Name = "TemplatePath", Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown };
+        var folder = Path.Combine(directory, "Templates");
+        if (Directory.Exists(folder)) template.Items.AddRange(Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories).Order().Cast<object>().ToArray());
+        template.Text = Path.Combine(folder, kind == TriggerKind.HotkeyMouse ? "Mouse.cs" : "Keyboard.cs");
+        layout.Controls.Add(Row("Action name", name));
+        layout.Controls.Add(Row("Template .cs path", template, () =>
+        {
+            using var chooser = new OpenFileDialog { Filter = "C# template (*.cs)|*.cs", InitialDirectory = _preferences.CurrentDirectory() };
+            if (chooser.ShowDialog(dialog) == DialogResult.OK) template.Text = chooser.FileName;
+        }));
+        var error = new Label { Name = "TemplateError", AutoSize = true, MaximumSize = new Size(1000, 0) }; layout.Controls.Add(error);
+        var prepare = new Button { Text = "Use this action", Name = "PrepareAction", AutoSize = true }; layout.Controls.Add(prepare); dialog.Controls.Add(layout); dialog.AcceptButton = prepare;
+        prepare.Click += (_, _) =>
+        {
+            try
+            {
+                var actionName = name.Text.Trim();
+                if (!System.Text.RegularExpressions.Regex.IsMatch(actionName, @"^[A-Za-z_][A-Za-z0-9_]*$")) throw new FormatException("Enter a C# class/file name without .cs.");
+                if (_action.Items.Cast<ActionMetadata>().Any(action => action.Name == actionName) || File.Exists(Path.Combine(directory, "Actions", actionName + ".cs"))) throw new IOException("That action name already exists.");
+                var path = Environment.ExpandEnvironmentVariables(template.Text.Trim().Trim('"'));
+                if (!Path.IsPathFullyQualified(path)) throw new FormatException("Enter the full template path or browse.");
+                var source = NewTriggerService.RenameTemplate(File.ReadAllText(path), actionName);
+                using var compiled = new ActionCompiler().Compile(Path.Combine(directory, "Actions", actionName + ".cs"), source);
+                _newTemplates.Add(actionName, path); _action.Items.Add(compiled.Metadata); _action.SelectedItem = compiled.Metadata;
+                dialog.DialogResult = DialogResult.OK; dialog.Close();
+            }
+            catch (Exception ex) { error.Text = ex.Message; error.ForeColor = DarkOwlTheme.Error; }
+        };
+        DarkOwlTheme.Apply(dialog); dialog.ShowDialog(this);
     }
 }
