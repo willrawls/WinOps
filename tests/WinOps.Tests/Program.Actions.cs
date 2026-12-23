@@ -130,11 +130,19 @@ internal static partial class Program
             PumpUntil(() => File.Exists(statusPath) && JsonDocument.Parse(File.ReadAllText(statusPath)).RootElement.GetProperty("ReloadCount").GetInt32() > 0);
             var window = (HotkeyWindow)typeof(TrayApplication).GetField("_hotkeys", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!;
             SequenceStroke(window, binding.Keys[0]); Equal(Directory.Exists(destination), false);
-            SequenceStroke(window, binding.Keys[1]);
-            PumpUntil(() => Application.OpenForms.OfType<CopyPreviewDialog>().Any());
-            Equal(Directory.Exists(destination), false);
-            Application.OpenForms.OfType<CopyPreviewDialog>().Single().Controls.Find("ProceedCopy", true).OfType<Button>().Single().PerformClick();
+            // The modal dialog pumps its own UI loop; approve from a UI timer, not after DoEvents returns.
+            var reviewedBeforeWrite = false;
+            using var approve = new System.Windows.Forms.Timer { Interval = 50 };
+            approve.Tick += (_, _) =>
+            {
+                var preview = Application.OpenForms.OfType<CopyPreviewDialog>().FirstOrDefault();
+                if (preview == null) return;
+                approve.Stop(); reviewedBeforeWrite = !Directory.Exists(destination);
+                preview.Controls.Find("ProceedCopy", true).OfType<Button>().Single().PerformClick();
+            };
+            approve.Start(); SequenceStroke(window, binding.Keys[1]);
             var copied = Path.Combine(destination, "child", "new.txt"); PumpUntil(() => File.Exists(copied));
+            Equal(reviewedBeforeWrite, true);
             Equal(File.ReadAllText(copied), "copied after final chord");
         }
         finally { app.ExitThread(); }
