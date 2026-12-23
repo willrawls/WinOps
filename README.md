@@ -27,6 +27,8 @@ The Run submenu displays configured keyboard/mouse shortcuts in an aligned colum
 
 ## Tray menu and recent paths
 
+Log dates use a readable format such as `Dec 22, 2026 2:26:09 PM`. Hover for the original timestamp/offset. The detail pane and **Copy item** retain the original timestamp and full entry.
+
 The top-level menu is ordered **Run at login**, **Enabled/Stopped**, **Restart**, **Reload Now**, **Open**, **Actions**, **Will’s WinOps**, **Exit**. Actions contains **Templates**, **New**, **Edit**, and **Run**, in that order. Run lists actions and shows the trigger count as its final, disabled entry. While stopped, the count remains visible and action entries are disabled. Open contains Configuration, Actions folder, Log and Documentation. The Actions flyout aligns its bottom edge with the main tray menu and stays within the monitor work area.
 
 ## Will’s WinOps workspace
@@ -132,6 +134,8 @@ A positive interval checks for changes periodically and runs only when a change 
 **Actions → Edit** lists active action source files, including files needing a compilation fix. **Actions → Templates** lists templates. Both open code using the editor preference. Template edits affect future copies; action edits affect the running action after a successful reload. Open Action Documentation has been removed; `Actions.md` is still generated and can be opened directly.
 
 ## Copy new files to the right
+
+The ready-to-run command is [Actions/CopyNewFilesToRight.cs](Actions/CopyNewFilesToRight.cs). Its reusable template is [Templates/C#/CopyNewFilesToRight.cs](Templates/C%23/CopyNewFilesToRight.cs), available under **Templates → C#** and in the New action template chooser. It declares Source and Destination folder parameters; create a differently named action to give another copy task its own shortcut and paths.
 
 `CopyNewFilesToRight` recursively copies Source into Destination, keeping each file's relative path. It creates missing folders (including empty folders), copies missing files, and replaces an existing destination file only if it has fewer bytes than the source. Equal-sized or larger destination files remain untouched, even when timestamps or contents differ. Destination-only files are never deleted.
 

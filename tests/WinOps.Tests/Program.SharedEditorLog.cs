@@ -85,6 +85,7 @@ internal static partial class Program
         ((Button)window.Controls.Find("Log", true).Single()).PerformClick(); Application.DoEvents();
         var table = (DataGridView)window.Controls.Find("LogTable", true).Single(); var details = (TextBox)window.Controls.Find("LogEntryDetails", true).Single();
         Equal(table.Rows.Count, 2); Equal(string.Join('|', table.Columns.Cast<DataGridViewColumn>().Select(column => column.HeaderText)), "Date/Time|Command|Details");
+        Equal(table.Rows[0].Cells[0].Value, "Dec 22, 2026 10:00:00 AM"); Equal(table.Rows[0].Cells[0].ToolTipText, "2026-12-22T10:00:00Z");
         Equal(details.WordWrap, false); Contains(details.Text, "System.Exception: example");
         ((Button)window.Controls.Find("CopyLogItem", true).Single()).PerformClick(); Equal(copied, last);
         table.CurrentCell = table.Rows[0].Cells[0]; Application.DoEvents();
@@ -114,7 +115,7 @@ internal static partial class Program
                 try
                 {
                     dialog.Controls.Find("NewActionName", true).Single().Text = "CreatedFromShared";
-                    dialog.Controls.Find("TemplatePath", true).Single().Text = Path.Combine(AppContext.BaseDirectory, "Actions", "CopyNewFilesToRight.cs");
+                    dialog.Controls.Find("TemplatePath", true).Single().Text = Path.Combine(AppContext.BaseDirectory, "Templates", "C#", "CopyNewFilesToRight.cs");
                     ((Button)dialog.Controls.Find("PrepareAction", true).Single()).PerformClick();
                     if (dialog.DialogResult != DialogResult.OK) throw new Exception(dialog.Controls.Find("TemplateError", true).Single().Text);
                 }

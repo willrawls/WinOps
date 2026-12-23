@@ -206,7 +206,7 @@ public sealed class TrayApplication : ApplicationContext
         {
             while (menu.DropDownItems.Count > 0)
             { var old = menu.DropDownItems[0]; menu.DropDownItems.RemoveAt(0); old.Dispose(); }
-            foreach (var file in Directory.Exists(folder) ? Directory.GetFiles(folder, "*.cs").Order(StringComparer.OrdinalIgnoreCase).ToArray() : [])
+            foreach (var file in Directory.Exists(folder) ? Directory.GetFiles(folder, "*.cs", ReferenceEquals(menu, _editTemplateMenu) ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly).Order(StringComparer.OrdinalIgnoreCase).ToArray() : [])
             {
                 var label = System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(file), "(?<!^)([A-Z])", " $1");
                 var item = new ToolStripMenuItem(label) { Tag = file, ToolTipText = file };

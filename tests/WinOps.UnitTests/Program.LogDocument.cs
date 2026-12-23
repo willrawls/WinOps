@@ -33,5 +33,12 @@ internal static partial class Program
             var entry = LogDocument.Parse("2026-12-22T10:00:00Z [ERROR] \nexception").Single();
             Equal(entry.Details, ""); Contains(entry.Text, "exception");
         });
+        Test("Log table timestamps are readable without altering original entry text", () =>
+        {
+            var entry = LogDocument.Parse("2026-12-22T14:26:09.1234567-08:00 [STARTUP] Ready\n").Single();
+            Equal(entry.DisplayTime, "Dec 22, 2026 2:26:09 PM"); Contains(entry.Text, "14:26:09.1234567-08:00");
+            Equal(LogDocument.Parse("2026-01-02T00:01:02Z [ERROR] Example").Single().DisplayTime, "Jan 2, 2026 12:01:02 AM");
+            Equal(new LogEntry("old timestamp", "UNKNOWN", "", "original").DisplayTime, "old timestamp");
+        });
     }
 }

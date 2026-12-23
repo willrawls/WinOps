@@ -270,6 +270,7 @@ public sealed class WorkspaceWindow : Form
             RowHeadersVisible = false, MultiSelect = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill };
         foreach (var column in new[] { ("Date/Time", 35f), ("Command", 18f), ("Details", 70f) })
             grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = column.Item1, FillWeight = column.Item2, SortMode = DataGridViewColumnSortMode.NotSortable });
+        grid.Columns[0].MinimumWidth = 235; grid.Columns[1].MinimumWidth = 95;
         var details = new TextBox { Name = "LogEntryDetails", Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both, Width = 650, Height = 280, Font = new Font("Consolas", 10), MaxLength = int.MaxValue };
         var feedback = new Label { Name = "LogFeedback", AutoSize = true, MaximumSize = new Size(650, 0) };
         var copy = new Button { Name = "CopyLogItem", Text = "Copy item", AutoSize = true, Enabled = false };
@@ -290,7 +291,10 @@ public sealed class WorkspaceWindow : Form
                     using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
                     foreach (var entry in LogDocument.Parse(reader.ReadToEnd()))
-                        grid.Rows[grid.Rows.Add(entry.DateTime, entry.Command, entry.Details)].Tag = entry;
+                    {
+                        var row = grid.Rows[grid.Rows.Add(entry.DisplayTime, entry.Command, entry.Details)];
+                        row.Tag = entry; row.Cells[0].ToolTipText = entry.DateTime;
+                    }
                 }
                 if (grid.Rows.Count > 0)
                 { grid.CurrentCell = grid.Rows[^1].Cells[0]; grid.FirstDisplayedScrollingRowIndex = grid.Rows.Count - 1; }

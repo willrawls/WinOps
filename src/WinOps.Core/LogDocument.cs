@@ -1,9 +1,16 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Globalization;
 
 namespace WinOps;
 
-public sealed record LogEntry(string DateTime, string Command, string Details, string Text);
+public sealed record LogEntry(string DateTime, string Command, string Details, string Text)
+{
+    // Keep the timestamp as written (including its offset) in Text and tooltips, but use a
+    // compact 12-hour date/time for the table. Unrecognized legacy values remain readable.
+    public string DisplayTime => DateTimeOffset.TryParse(DateTime, CultureInfo.InvariantCulture, DateTimeStyles.None, out var value)
+        ? value.ToString("MMM d, yyyy h:mm:ss tt", CultureInfo.InvariantCulture) : DateTime;
+}
 
 /// <summary>Groups each timestamped header with its full multiline exception/details; no file access.</summary>
 public static class LogDocument

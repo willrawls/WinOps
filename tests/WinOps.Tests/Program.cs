@@ -28,7 +28,7 @@ internal static partial class Program
                 var path = Path.Combine(AppContext.BaseDirectory, "Actions", "MoveToOtherMonitor.cs");
                 using var compiled = new ActionCompiler().Compile(path, File.ReadAllText(path, Encoding.UTF8));
             });
-            foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Templates"), "*.cs"))
+            foreach (var path in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Templates"), "*.cs", SearchOption.AllDirectories))
                 Check($"Template {Path.GetFileName(path)} compiles", () =>
                 {
                     using var compiled = new ActionCompiler().Compile(path, File.ReadAllText(path, Encoding.UTF8));
