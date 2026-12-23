@@ -7,7 +7,7 @@ using WinOps;
 public sealed class CopyNewFilesToRight : IWinOpsAction
 {
     // Keep metadata free of side effects: the host reads it during compilation and documentation generation.
-    public string Description => "Recursively copy missing files from Source to Destination, preserving relative folders. Replace an existing destination file only when it is smaller than its source. Equal-sized/larger files are unchanged. Creates missing directories; never deletes files. Manual runs prompt for Source and Destination; configured triggers accept two folder arguments.";
+    public string Description => "Recursively copy missing files from Source to Destination, preserving relative folders. Replace an existing destination file only when it is smaller than its source. Equal-sized/larger files are unchanged. Creates missing directories; never deletes files. A checked preview requires Proceed within 30 seconds; Cancel or timeout changes nothing. Manual runs prompt for Source and Destination; configured triggers accept two folder arguments.";
     public ActionCategory Category => ActionCategory.FileSystem;
     public ActionInputKind Input => ActionInputKind.FolderPair;
     public IReadOnlyList<ActionParameter> Parameters => new ActionParameter[]
@@ -20,7 +20,14 @@ public sealed class CopyNewFilesToRight : IWinOpsAction
     {
         if (context.Arguments.Count != 2)
             throw new ArgumentException("CopyNewFilesToRight requires Source and Destination. Configure =CopyNewFilesToRight(\"C:\\Source\",\"D:\\Destination\") or prefix it with a hotkey.");
-        var result = Copy(context.Arguments[0], context.Arguments[1]);
+        var cancelled = false;
+        var result = RecursiveCopy.Run(context.Arguments[0], context.Arguments[1], new Disk(), preview =>
+        {
+            var selected = context.ReviewCopy(preview);
+            cancelled = selected == null;
+            return selected;
+        });
+        if (cancelled) { context.Notify("Copy cancelled; no files or folders were changed."); return; }
         context.Notify($"Copied {result.Copied} new files; replaced {result.Replaced} smaller files; skipped {result.Skipped} equal-sized/larger files.");
     }
 

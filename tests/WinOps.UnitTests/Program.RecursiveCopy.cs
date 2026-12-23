@@ -38,6 +38,54 @@ internal static partial class Program
             Equal(fs.Attributes(Path.Combine(target, "empty")), (FileAttributes?)FileAttributes.Directory);
             Equal(RecursiveCopy.Run(source, target, fs), new CopyResult(0, 0, 4));
         });
+        Test("Copy preview cancel and empty selection perform no writes", () =>
+        {
+            var fs = new MemoryCopyFiles(); var source = P("preview-source"); var target = P("preview-target");
+            fs.Directory(source); fs.Directory(Path.Combine(source, "empty")); fs.File(Path.Combine(source, "new.txt"), 10);
+            var before = fs.Nodes.Count;
+            RecursiveCopy.Run(source, target, fs, plan =>
+            {
+                Equal(fs.Nodes.Count, before); Equal(plan.Source, source); Equal(plan.Destination, target);
+                Equal(plan.Items.Any(x => x.RelativePath == "new.txt" && !x.IsDirectory), true);
+                Equal(plan.Items.Any(x => x.RelativePath == "empty" && x.IsDirectory), true);
+                return null;
+            });
+            Equal(fs.Nodes.Count, before);
+            RecursiveCopy.Run(source, target, fs, _ => []); Equal(fs.Nodes.Count, before);
+        });
+        Test("Copy selection excludes unchecked files and whole folders", () =>
+        {
+            var fs = new MemoryCopyFiles(); var source = P("choose-source"); var target = P("choose-target");
+            fs.Directory(source); fs.Directory(Path.Combine(source, "child")); fs.File(Path.Combine(source, "child", "a"), 10);
+            fs.File(Path.Combine(source, "keep"), 10); fs.File(Path.Combine(source, "omit"), 10);
+            RecursiveCopy.Run(source, target, fs, plan => plan.Items.Where(x => x.RelativePath != "child" && x.RelativePath != "omit").Select(x => x.RelativePath).ToArray());
+            Equal(fs.Attributes(Path.Combine(target, "keep")), (FileAttributes?)FileAttributes.Normal);
+            Equal(fs.Attributes(Path.Combine(target, "child", "a")), (FileAttributes?)null);
+            Equal(fs.Attributes(Path.Combine(target, "omit")), (FileAttributes?)null);
+        });
+        Test("Copy rechecks files after review and never includes newly appeared files", () =>
+        {
+            var fs = new MemoryCopyFiles(); var source = P("race-source"); var target = P("race-target");
+            fs.Directory(source); fs.File(Path.Combine(source, "a"), 10);
+            var result = RecursiveCopy.Run(source, target, fs, plan =>
+            {
+                fs.File(Path.Combine(target, "a"), 20); fs.File(Path.Combine(source, "late"), 5);
+                return plan.Items.Select(x => x.RelativePath).ToArray();
+            });
+            Equal(result.Copied, 0); Equal(fs.Length(Path.Combine(target, "a")), 20L);
+            Equal(fs.Attributes(Path.Combine(target, "late")), (FileAttributes?)null);
+        });
+        Test("Copy rejects a junction introduced during review", () =>
+        {
+            var fs = new MemoryCopyFiles(); var source = P("link-source"); var target = P("link-target");
+            fs.Directory(source); fs.File(Path.Combine(source, "a"), 10);
+            Throws<IOException>(() => RecursiveCopy.Run(source, target, fs, plan =>
+            {
+                fs.Nodes[target] = (FileAttributes.Directory | FileAttributes.ReparsePoint, 0);
+                return plan.Items.Select(x => x.RelativePath).ToArray();
+            }));
+            Equal(fs.Attributes(Path.Combine(target, "a")), (FileAttributes?)null);
+        });
         Test("Copy rejects overlapping, relative and missing source folders before writing", () =>
         {
             var fs = new MemoryCopyFiles(); var source = P("source"); fs.Directory(source);
@@ -58,7 +106,7 @@ internal static partial class Program
         });
         Test("Copy failures propagate to the host instead of reporting success", () =>
         {
-            var fs = new MemoryCopyFiles { FailCopy = true }; fs.Directory(P("source")); fs.File(P("source/file"), 1);
+            var fs = new MemoryCopyFiles { FailCopy = true }; fs.Directory(P("source")); fs.File(Path.Combine(P("source"), "file"), 1);
             Throws<IOException>(() => RecursiveCopy.Run(P("source"), P("target"), fs), "Simulated");
         });
     }

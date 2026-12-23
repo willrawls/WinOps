@@ -253,6 +253,13 @@ public sealed class TrayApplication : ApplicationContext
         context = context with
         {
             Notify = message => Post(() => NotifyInformation(name, message)),
+            ReviewCopy = preview => (IReadOnlyList<string>?)_dispatcher.Invoke((Func<IReadOnlyList<string>?>)(() =>
+            {
+                if (!_execution.Allows(epoch) || _closing) return null;
+                using var dialog = new CopyPreviewDialog(preview);
+                var result = dialog.ShowDialog(_workspace is { Visible: true } ? _workspace : null);
+                return result == DialogResult.OK && _execution.Allows(epoch) && !_closing ? dialog.SelectedPaths : null;
+            })),
             CopyText = text => _dispatcher.Invoke((Action)(() => Clipboard.SetText(text)))
         };
         _ = _runner.RunAsync(name, action, context, () => _execution.Allows(epoch) && Volatile.Read(ref _actions).ContainsKey(name));

@@ -50,6 +50,8 @@ public sealed record ActionContext(nint ForegroundWindow, Action<string> Log)
     public Action<string> Warning { get; init; } = _ => { };
     public Action<string> Error { get; init; } = _ => { };
     public Action<string> Notify { get; init; } = _ => { };
+    /// <summary>Review a read-only copy plan on the UI thread. Null means cancel; default fails closed.</summary>
+    public Func<CopyPreview, IReadOnlyList<string>?> ReviewCopy { get; init; } = _ => null;
     // Clipboard.SetText must run on the host's STA thread, so actions should use this delegate instead.
     public Action<string> CopyText { get; init; } = _ => throw new InvalidOperationException("Clipboard service is unavailable in this action context.");
 }

@@ -27,7 +27,11 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(source, "equal.txt"), "abc"); File.WriteAllText(Path.Combine(destination, "equal.txt"), "xyz");
             File.WriteAllText(Path.Combine(source, "larger.txt"), "x"); File.WriteAllText(Path.Combine(destination, "larger.txt"), "keep this");
             using var action = LoadAction("CopyNewFilesToRight");
+            // No host review service means cancellation, never implicit approval.
             action.Execute(new ActionContext(0, _ => { }) { Arguments = [source, destination] });
+            Equal(File.ReadAllText(Path.Combine(destination, "small.txt")), "x");
+            Equal(Directory.Exists(Path.Combine(destination, "child")), false);
+            action.Execute(new ActionContext(0, _ => { }) { Arguments = [source, destination], ReviewCopy = plan => plan.Items.Select(x => x.RelativePath).ToArray() });
             Equal(File.ReadAllText(Path.Combine(destination, "child", "new.txt")), "new");
             Equal(File.ReadAllText(Path.Combine(destination, "small.txt")), "replacement");
             Equal(File.ReadAllText(Path.Combine(destination, "equal.txt")), "xyz");
@@ -86,6 +90,23 @@ internal static partial class Program
         });
         if (args.Contains("--ui"))
         {
+            Check("Copy preview selection, cancellation and timeout fail closed", () =>
+            {
+                var preview = new CopyPreview("source", "destination", [new("child", true, false), new(Path.Combine("child", "a.txt"), false, false), new("new.txt", false, false)]);
+                using (var dialog = new CopyPreviewDialog(preview))
+                {
+                    dialog.Show(); Application.DoEvents();
+                    var list = (CheckedListBox)dialog.Controls.Find("CopyItems", true).Single();
+                    list.SetItemChecked(0, false); Equal(list.GetItemChecked(1), false);
+                    list.SetItemChecked(1, true); Equal(list.GetItemChecked(0), true);
+                    dialog.Controls.Find("ProceedCopy", true).OfType<Button>().Single().PerformClick();
+                    Equal(dialog.DialogResult, DialogResult.OK); Equal(dialog.SelectedPaths.Count, 3);
+                }
+                using (var dialog = new CopyPreviewDialog(preview))
+                { dialog.Show(); dialog.Controls.Find("CancelCopy", true).OfType<Button>().Single().PerformClick(); Equal(dialog.DialogResult, DialogResult.Cancel); }
+                using (var dialog = new CopyPreviewDialog(preview, TimeSpan.FromMilliseconds(150)))
+                { dialog.Show(); PumpUntil(() => !dialog.Visible); Equal(dialog.DialogResult, DialogResult.Cancel); }
+            });
             Check("Workspace restores sidebar expansion and Help opens documentation", TestWorkspace);
             Check("Configured sequence copies files only after its final chord", TestConfiguredCopySequence);
             Check("Manual input dialog accepts folder/file paths and remembers the folder", TestInputDialogs);
@@ -110,6 +131,9 @@ internal static partial class Program
             var window = (HotkeyWindow)typeof(TrayApplication).GetField("_hotkeys", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!;
             SequenceStroke(window, binding.Keys[0]); Equal(Directory.Exists(destination), false);
             SequenceStroke(window, binding.Keys[1]);
+            PumpUntil(() => Application.OpenForms.OfType<CopyPreviewDialog>().Any());
+            Equal(Directory.Exists(destination), false);
+            Application.OpenForms.OfType<CopyPreviewDialog>().Single().Controls.Find("ProceedCopy", true).OfType<Button>().Single().PerformClick();
             var copied = Path.Combine(destination, "child", "new.txt"); PumpUntil(() => File.Exists(copied));
             Equal(File.ReadAllText(copied), "copied after final chord");
         }

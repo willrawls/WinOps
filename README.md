@@ -137,6 +137,8 @@ A positive interval checks for changes periodically and runs only when a change 
 
 The ready-to-run command is [Actions/CopyNewFilesToRight.cs](Actions/CopyNewFilesToRight.cs). Its reusable template is [Templates/C#/CopyNewFilesToRight.cs](Templates/C%23/CopyNewFilesToRight.cs), available under **Templates → C#** and in the New action template chooser. It declares Source and Destination folder parameters; create a differently named action to give another copy task its own shortcut and paths.
 
+Running the action first shows a checklist of relative paths: new files, missing folders and replacements for smaller files. Uncheck individual items or a folder and its contents. **Proceed** copies only approved items; **Cancel**, closing the dialog, or the fixed **30-second timeout** cancels without creating folders or writing files. The preview displays both full roots and rechecks destination sizes/links after confirmation. Files appearing after the preview are excluded. This is a preview of proposed work, not a transaction: an I/O error after Proceed may leave earlier approved copies in place.
+
 `CopyNewFilesToRight` recursively copies Source into Destination, keeping each file's relative path. It creates missing folders (including empty folders), copies missing files, and replaces an existing destination file only if it has fewer bytes than the source. Equal-sized or larger destination files remain untouched, even when timestamps or contents differ. Destination-only files are never deleted.
 
 For example, this manual-only binding supplies two literal folder arguments:

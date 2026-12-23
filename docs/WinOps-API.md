@@ -77,6 +77,7 @@ Include `using System.Collections.Generic;` in the action. `ActionParameter(Name
 | `Log(string)` | Diagnostic trace only; routine output does not enter WinOps.log |
 | `Warning(string)` / `Error(string)` | Explicit persistent warning/error entries |
 | `Notify(string)` | Informational tray notification, marshaled by the host; routine success is not logged |
+| `ReviewCopy(CopyPreview)` | Shows the copy checklist on the host UI thread; returns approved relative paths, or null on Cancel/close/30-second timeout. Default returns null. |
 | `CopyText(string)` | Clipboard through the host STA dispatcher; prefer this to direct clipboard calls |
 | `string EnsureReportsDirectory()` | Explicitly create/return `<DataDirectory>/Reports`; idempotent |
 
@@ -135,3 +136,7 @@ The host's path dialogs remember ten file and ten folder values. Ctrl+Del remove
 For another Windows project, target `net11.0-windows`, enable WinForms if using desktop types, and add references to the installed WinOps.dll, WinOps.Core.dll, and optionally WinOps.Extras.dll. Keep the three files from the same publish together. Dynamic action compilation already references them; arbitrary NuGet packages and shared loose source files are not loaded automatically.
 
 Actions are trusted local executable C#, not sandboxed scripts. A source save compiles before committing the new action; errors retain its previous working version. Files under `Actions/Disabled` are ignored. Templates affect future copies only. Normal native integration/capture/playback tests remain CI-only on this computer; the [pure suite](../tests/VERIFICATION.md) references only Core.
+
+### Reviewed recursive copies
+
+`RecursiveCopy.Run(source, destination, files, review)` enumerates without writes, passes a `CopyPreview` (full roots and relative `CopyPreviewItem` records) to the reviewer, then copies approved items only. Returning null or no selections performs no writes. An unchecked missing folder excludes its descendants. Destination sizes and link ancestry are rechecked after approval; files appearing after the preview are excluded. Omitting `review` is the explicit noninteractive library API; the shipped action and template always pass `context.ReviewCopy`. The 30-second deadline begins when the checklist opens, after enumeration. I/O failures after Proceed may leave earlier completed copies; this is not a rollback transaction.

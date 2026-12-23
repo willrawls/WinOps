@@ -10,12 +10,16 @@ public interface ICopyFileSystem
     void CopyFile(string source, string destination, bool overwrite);
 }
 
+/// <summary>One proposed relative path; directories are listed only when missing.</summary>
+public sealed record CopyPreviewItem(string RelativePath, bool IsDirectory, bool Overwrite);
+public sealed record CopyPreview(string Source, string Destination, IReadOnlyList<CopyPreviewItem> Items);
+
 public sealed record CopyResult(int Copied, int Replaced, int Skipped);
 
 /// <summary>Copies missing files and replaces only smaller destination files, preserving relative paths.</summary>
 public static class RecursiveCopy
 {
-    public static CopyResult Run(string source, string destination, ICopyFileSystem files)
+    public static CopyResult Run(string source, string destination, ICopyFileSystem files, Func<CopyPreview, IReadOnlyList<string>?>? review = null)
     {
         string Normalize(string path)
         {
@@ -40,12 +44,16 @@ public static class RecursiveCopy
         if (files.Attributes(source) is not { } attributes || (attributes & FileAttributes.Directory) == 0)
             throw new DirectoryNotFoundException("Source folder does not exist: " + source);
         var copied = 0; var replaced = 0; var skipped = 0;
+        var proposed = new List<CopyPreviewItem>();
         var pending = new Stack<string>(); pending.Push(source);
         while (pending.TryPop(out var folder))
         {
-            var targetFolder = Path.Combine(destination, Path.GetRelativePath(source, folder));
+            var targetFolder = Path.GetFullPath(Path.Combine(destination, Path.GetRelativePath(source, folder)));
             CheckAncestry(targetFolder);
-            files.CreateDirectory(targetFolder); // Includes missing parents and empty source directories.
+            var folderFlags = files.Attributes(targetFolder);
+            if (folderFlags != null && (folderFlags & FileAttributes.Directory) == 0)
+                throw new IOException("Destination folder is a file: " + targetFolder);
+            if (folderFlags == null) proposed.Add(new(Path.GetRelativePath(source, folder), true, false));
             foreach (var item in files.Children(folder))
             {
                 var flags = files.Attributes(item) ?? throw new IOException("Source item disappeared: " + item);
@@ -56,9 +64,40 @@ public static class RecursiveCopy
                 if (targetFlags is { } existing && (existing & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                     throw new IOException("Destination is a link or directory, not a regular file: " + target);
                 if (targetFlags != null && files.Length(target) >= files.Length(item)) { skipped++; continue; }
-                files.CopyFile(item, target, overwrite: targetFlags != null);
-                if (targetFlags == null) copied++; else replaced++;
+                proposed.Add(new(Path.GetRelativePath(source, item), false, targetFlags != null));
             }
+        }
+        // Enumeration and review are read-only. Cancel/timeout (null) must never create a destination.
+        var preview = new CopyPreview(source, destination, proposed.OrderBy(x => x.RelativePath, StringComparer.OrdinalIgnoreCase).ToArray());
+        var accepted = review == null ? preview.Items.Select(x => x.RelativePath).ToArray() : review(preview);
+        if (accepted == null) return new(0, 0, skipped);
+        var selected = accepted.ToHashSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var excludedFolders = proposed.Where(x => x.IsDirectory && !selected.Contains(x.RelativePath)).Select(x => x.RelativePath).ToHashSet(selected.Comparer);
+        bool Included(CopyPreviewItem item)
+        {
+            if (!selected.Contains(item.RelativePath) || excludedFolders.Contains(".")) return false;
+            for (var parent = Path.GetDirectoryName(item.RelativePath); !string.IsNullOrEmpty(parent); parent = Path.GetDirectoryName(parent))
+                if (excludedFolders.Contains(parent)) return false;
+            return true;
+        }
+        foreach (var item in preview.Items.Where(Included))
+        {
+            var original = Path.GetFullPath(Path.Combine(source, item.RelativePath)); var target = Path.GetFullPath(Path.Combine(destination, item.RelativePath));
+            // Recheck after the dialog: never follow a newly introduced junction or overwrite a file that grew.
+            CheckAncestry(original); CheckAncestry(target);
+            var sourceFlags = files.Attributes(original) ?? throw new IOException("Source item disappeared: " + original);
+            if (((sourceFlags & FileAttributes.Directory) != 0) != item.IsDirectory) throw new IOException("Source item changed type: " + original);
+            var targetFlags = files.Attributes(target);
+            if (item.IsDirectory)
+            {
+                if (targetFlags != null && (targetFlags & FileAttributes.Directory) == 0) throw new IOException("Destination folder is a file: " + target);
+                files.CreateDirectory(target); continue;
+            }
+            if (targetFlags != null && (targetFlags & FileAttributes.Directory) != 0) throw new IOException("Destination is a directory: " + target);
+            if (targetFlags != null && files.Length(target) >= files.Length(original)) { skipped++; continue; }
+            files.CreateDirectory(Path.GetDirectoryName(target)!);
+            files.CopyFile(original, target, overwrite: targetFlags != null);
+            if (targetFlags == null) copied++; else replaced++;
         }
         return new(copied, replaced, skipped);
     }
